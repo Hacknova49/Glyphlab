@@ -1,76 +1,100 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 
 export default function Textform(props) {
-  const [text, settext] = useState("Enter text here");
-  const [vowelCount,setVowelCount]=useState(0);
-  const [consonentCount,setConsonentCount]=useState(0);
+  const [text, setText] = useState('');
+  const [vowelCount, setVowelCount] = useState(0);
+  const [consonantCount, setConsonantCount] = useState(0);
+  const [alert, setAlert] = useState('');
 
-  // Correct way to change the state
+  // Update counts automatically when text changes
+  useEffect(() => {
+    const vowels = text.match(/[aeiou]/gi);
+    setVowelCount(vowels ? vowels.length : 0);
+
+    const consonants = text.match(/[bcdfghjklmnpqrstvwxyz]/gi);
+    setConsonantCount(consonants ? consonants.length : 0);
+  }, [text]);
+
   const handleUpClick = () => {
-    console.log("Uppercase was clicked: " + text);
-    let newText = text.toUpperCase();
-    settext(newText);
-  };
-  const handelloclick=() => {
-    console.log("Lowercase was clicked: " + text);
-    let newText=text.toLowerCase();
-    settext(newText);
-  }
-
-
-  const handleonChange = (event) => {
-    console.log("on change");
-    settext(event.target.value);
-  };
-  const handlevowelclick=() => {
-    console.log("vowel count was clicked: " + text);
-    let count=0;
-    for( let i=0;i<text.length;i++){
-      if(text[i]==="a"||text[i]==="e"||text[i]==="i"||text[i]==="o"||text[i]==="u" ||text[i]==="A"||text[i]==="E"||text[i]==="I"||text[i]==="O"||text[i]==="U"){
-        count++;
-      }
-    }
-    setVowelCount(count);
-  };
-  const handleconsonentclick=() => {
-    let count=0;
-    for(let i=0;i<text.length;i++){
-      if((text[i]>="a" && text[i]<="z" )|| (text[i]>="A" && text[i]<="Z")){
-        count++;
-      }
-    }
-    setConsonentCount(count);
-  };
-  const handelclear=() => {
-    console.log("clear button was pressed"+ text);
-    settext("");
+    setText(text.toUpperCase());
+    showAlert('Converted to UPPERCASE!');
   };
 
+  const handleLoClick = () => {
+    setText(text.toLowerCase());
+    showAlert('Converted to lowercase!');
+  };
+
+  const handleTitleClick = () => {
+    setText(
+      text
+        .toLowerCase()
+        .replace(/\b\w/g, (char) => char.toUpperCase())
+    );
+    showAlert('Converted to Title Case!');
+  };
+
+  const handleOnChange = (event) => {
+    setText(event.target.value);
+  };
+
+  const handleClear = () => {
+    setText('');
+    showAlert('Text cleared!');
+  };
+
+  const handleCopy = () => {
+    navigator.clipboard.writeText(text);
+    showAlert('Copied to clipboard!');
+  };
+
+  const showAlert = (msg) => {
+    setAlert(msg);
+    setTimeout(() => setAlert(''), 1500);
+  };
+
+  const wordCount = text.trim().split(/\s+/).filter(Boolean).length;
+  const charCount = text.length;
+  const readingTime = (wordCount / 200).toFixed(2); // 200 wpm
 
   return (
     <>
-    <div className="container">
-      <div className="mb-3">
-        <h1>{props.Heading}</h1>
-        <textarea className="form-control" value={text}   id="Textbox"  onChange={handleonChange}rows="8">
-        </textarea>
-        <button className="btn btn-primary mx-1 my-2" onClick={handleUpClick}>Change to upper case</button>
-        <button className="btn btn-primary mx-1 my-2 " onClick={handelloclick} >Change to lower case</button>
-        <button className="btn btn-primary mx-1" onClick={handlevowelclick}>Number of vowels</button>
-        <button className="btn btn-primary mx-1" onClick={handleconsonentclick}>Number of consonets</button>
-        <button className="btn btn-primary mx-1 " onClick={handelclear}>Clear</button>
+      <div className="container">
+        <div className="mb-3">
+          <h1>{props.Heading}</h1>
+          <label htmlFor="Textbox" className="form-label">Enter your text below:</label>
+          <textarea
+            className="form-control"
+            value={text}
+            id="Textbox"
+            onChange={handleOnChange}
+            rows="8"
+            placeholder="Type or paste your text here..."
+          />
+          <div className="my-2">
+            <button className="btn btn-primary mx-1" onClick={handleUpClick} disabled={!text}>Uppercase</button>
+            <button className="btn btn-primary mx-1" onClick={handleLoClick} disabled={!text}>Lowercase</button>
+            <button className="btn btn-primary mx-1" onClick={handleTitleClick} disabled={!text}>Title Case</button>
+            <button className="btn btn-secondary mx-1" onClick={handleClear} disabled={!text}>Clear</button>
+            <button className="btn btn-success mx-1" onClick={handleCopy} disabled={!text}>Copy</button>
+          </div>
+          {alert && <div className="alert alert-info py-1 my-2">{alert}</div>}
+        </div>
       </div>
-    </div>
-    <div  className='container my-3'>
-      <h2>SUMMARY</h2>
-      <p>
-        Words {text.split(/\s+/).filter((word) => word.length > 0).length} | Characters {text.length} | No of vowels {vowelCount} | No of consonants {consonentCount}
-      </p>
-    </div>
-    <div className='container my-3'>
-      <h2>PREVIEW</h2>
-      <p>{text.length > 0 ? text :"enter some text to get a preview"}</p>
-    </div>
+      <div className="container my-3">
+        <h2>Summary</h2>
+        <ul>
+          <li><strong>Words:</strong> {wordCount}</li>
+          <li><strong>Characters:</strong> {charCount}</li>
+          <li><strong>Vowels:</strong> {vowelCount}</li>
+          <li><strong>Consonants:</strong> {consonantCount}</li>
+          <li><strong>Estimated Reading Time:</strong> {readingTime} minutes</li>
+        </ul>
+      </div>
+      <div className="container my-3">
+        <h2>Preview</h2>
+        <p>{text.length > 0 ? text : "Enter some text to get a preview."}</p>
+      </div>
     </>
   );
 }
