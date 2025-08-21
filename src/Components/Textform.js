@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { Type, Copy, RotateCcw, FileText, Eye, Clock } from 'lucide-react';
 
 export default function Textform(props) {
   const [text, setText] = useState('');
@@ -59,41 +60,152 @@ export default function Textform(props) {
 
   return (
     <>
-      <div className="container">
-        <div className="mb-3">
-          <h1>{props.Heading}</h1>
-          <label htmlFor="Textbox" className="form-label">Enter your text below:</label>
-          <textarea
-            className="form-control"
-            value={text}
-            id="Textbox"
-            onChange={handleOnChange}
-            rows="8"
-            placeholder="Type or paste your text here..."
-          />
-          <div className="my-2">
-            <button className="btn btn-primary mx-1" onClick={handleUpClick} disabled={!text}>Uppercase</button>
-            <button className="btn btn-primary mx-1" onClick={handleLoClick} disabled={!text}>Lowercase</button>
-            <button className="btn btn-primary mx-1" onClick={handleTitleClick} disabled={!text}>Title Case</button>
-            <button className="btn btn-secondary mx-1" onClick={handleClear} disabled={!text}>Clear</button>
-            <button className="btn btn-success mx-1" onClick={handleCopy} disabled={!text}>Copy</button>
+      <div className="container-fluid py-4">
+        <div className="row">
+          <div className="col-12">
+            <div className="d-flex align-items-center mb-4">
+              <Type className="me-2" size={28} />
+              <h2 className="mb-0">{props.Heading}</h2>
+            </div>
           </div>
-          {alert && <div className="alert alert-info py-1 my-2">{alert}</div>}
         </div>
-      </div>
-      <div className="container my-3">
-        <h2>Summary</h2>
-        <ul>
-          <li><strong>Words:</strong> {wordCount}</li>
-          <li><strong>Characters:</strong> {charCount}</li>
-          <li><strong>Vowels:</strong> {vowelCount}</li>
-          <li><strong>Consonants:</strong> {consonantCount}</li>
-          <li><strong>Estimated Reading Time:</strong> {readingTime} minutes</li>
-        </ul>
-      </div>
-      <div className="container my-3">
-        <h2>Preview</h2>
-        <p>{text.length > 0 ? text : "Enter some text to get a preview."}</p>
+        
+        <div className="row">
+          <div className="col-lg-8 mb-4">
+            <div className={`card h-100 ${props.mode === 'dark' ? 'bg-dark text-light' : ''}`}>
+              <div className="card-body">
+                <h5 className="card-title d-flex align-items-center">
+                  <FileText className="me-2" size={20} />
+                  Text Input
+                </h5>
+                <textarea
+                  className={`form-control ${props.mode === 'dark' ? 'bg-dark text-light border-secondary' : ''}`}
+                  value={text}
+                  id="Textbox"
+                  onChange={handleOnChange}
+                  rows="12"
+                  placeholder="Type or paste your text here..."
+                  style={{ resize: 'vertical', minHeight: '300px' }}
+                />
+                <div className="mt-3 d-flex flex-wrap gap-2">
+                  <button 
+                    className="btn btn-primary btn-sm d-flex align-items-center" 
+                    onClick={handleUpClick} 
+                    disabled={!text}
+                  >
+                    <Type className="me-1" size={14} />
+                    UPPERCASE
+                  </button>
+                  <button 
+                    className="btn btn-primary btn-sm d-flex align-items-center" 
+                    onClick={handleLoClick} 
+                    disabled={!text}
+                  >
+                    <Type className="me-1" size={14} />
+                    lowercase
+                  </button>
+                  <button 
+                    className="btn btn-primary btn-sm d-flex align-items-center" 
+                    onClick={handleTitleClick} 
+                    disabled={!text}
+                  >
+                    <Type className="me-1" size={14} />
+                    Title Case
+                  </button>
+                  <button 
+                    className="btn btn-outline-secondary btn-sm d-flex align-items-center" 
+                    onClick={handleClear} 
+                    disabled={!text}
+                  >
+                    <RotateCcw className="me-1" size={14} />
+                    Clear
+                  </button>
+                  <button 
+                    className="btn btn-success btn-sm d-flex align-items-center" 
+                    onClick={handleCopy} 
+                    disabled={!text}
+                  >
+                    <Copy className="me-1" size={14} />
+                    Copy
+                  </button>
+                </div>
+                {alert && (
+                  <div className="alert alert-info py-2 mt-3 d-flex align-items-center">
+                    <div className="spinner-border spinner-border-sm me-2" role="status"></div>
+                    {alert}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+          
+          <div className="col-lg-4">
+            <div className={`card mb-4 ${props.mode === 'dark' ? 'bg-dark text-light' : ''}`}>
+              <div className="card-body">
+                <h5 className="card-title d-flex align-items-center">
+                  <FileText className="me-2" size={20} />
+                  Text Analytics
+                </h5>
+                <div className="row g-3">
+                  <div className="col-6">
+                    <div className="text-center p-3 bg-primary bg-opacity-10 rounded">
+                      <h4 className="text-primary mb-1">{wordCount}</h4>
+                      <small className="text-muted">Words</small>
+                    </div>
+                  </div>
+                  <div className="col-6">
+                    <div className="text-center p-3 bg-success bg-opacity-10 rounded">
+                      <h4 className="text-success mb-1">{charCount}</h4>
+                      <small className="text-muted">Characters</small>
+                    </div>
+                  </div>
+                  <div className="col-6">
+                    <div className="text-center p-3 bg-info bg-opacity-10 rounded">
+                      <h4 className="text-info mb-1">{vowelCount}</h4>
+                      <small className="text-muted">Vowels</small>
+                    </div>
+                  </div>
+                  <div className="col-6">
+                    <div className="text-center p-3 bg-warning bg-opacity-10 rounded">
+                      <h4 className="text-warning mb-1">{consonantCount}</h4>
+                      <small className="text-muted">Consonants</small>
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-3 p-3 bg-light bg-opacity-10 rounded d-flex align-items-center">
+                  <Clock className="me-2 text-muted" size={16} />
+                  <div>
+                    <small className="text-muted">Reading Time</small>
+                    <div className="fw-bold">{readingTime} minutes</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            
+            <div className={`card ${props.mode === 'dark' ? 'bg-dark text-light' : ''}`}>
+              <div className="card-body">
+                <h5 className="card-title d-flex align-items-center">
+                  <Eye className="me-2" size={20} />
+                  Live Preview
+                </h5>
+                <div 
+                  className={`p-3 rounded border ${props.mode === 'dark' ? 'border-secondary bg-dark' : 'bg-light'}`}
+                  style={{ minHeight: '150px', maxHeight: '300px', overflowY: 'auto' }}
+                >
+                  {text.length > 0 ? (
+                    <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                      {text}
+                    </div>
+                  ) : (
+                    <div className="text-muted fst-italic">
+                      Enter some text to see a live preview...
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </>
   );

@@ -1,13 +1,17 @@
 import React from 'react';
 import PropTypes from 'prop-types';
+import { FileText, BarChart3 } from 'lucide-react';
 //import { Link } from 'react-router-dom'; // Use Link for navigation
 
 export default function Navbar(props) {
   return (
-    <nav className={`navbar navbar-expand-lg navbar-${props.mode} bg-${props.mode}`}>
+    <nav className={`navbar navbar-expand-lg navbar-${props.mode} bg-${props.mode} shadow-sm`}>
       <div className="container-fluid">
         {/* <Link className="navbar-brand" to="/">{props.title}</Link> */}
-        <a className="navbar-brand" href="#">{props.title}</a>
+        <a className="navbar-brand fw-bold d-flex align-items-center" href="#">
+          <FileText className="me-2" size={24} />
+          {props.title}
+        </a>
         <button
           className="navbar-toggler"
           type="button"
@@ -24,11 +28,22 @@ export default function Navbar(props) {
           <ul className="navbar-nav me-auto mb-2 mb-lg-0">
             <li className="nav-item">
               {/* <Link className="nav-link active" aria-current="page" to="/">{props.hometext}</Link> */}
-              <a className="nav-link active" aria-current="page" href="#">{props.hometext}</a>
+              <button 
+                className={`nav-link btn btn-link ${props.activeTab === 'text' ? 'active' : ''}`}
+                onClick={() => props.setActiveTab('text')}
+              >
+                <FileText className="me-1" size={16} />
+                Text Editor
+              </button>
             </li>
             <li className="nav-item">
-              {/* <Link className="nav-link" to="/About">{props.Aboutus}</Link> */}
-              {/* <a className="nav-link" href="/">{props.Aboutus}</a> */}
+              <button 
+                className={`nav-link btn btn-link ${props.activeTab === 'data' ? 'active' : ''}`}
+                onClick={() => props.setActiveTab('data')}
+              >
+                <BarChart3 className="me-1" size={16} />
+                Data Science
+              </button>
             </li>
           </ul>
           {/* <form className="d-flex" role="search">
@@ -63,6 +78,8 @@ Navbar.propTypes = {
   title: PropTypes.string.isRequired,
   hometext: PropTypes.string.isRequired,
   Aboutus: PropTypes.string,
+  activeTab: PropTypes.string,
+  setActiveTab: PropTypes.func,
 };
 
 Navbar.defaultProps = {
