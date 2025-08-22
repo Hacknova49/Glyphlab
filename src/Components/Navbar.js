@@ -8,7 +8,7 @@ export default function Navbar(props) {
     <nav className={`navbar navbar-expand-lg navbar-${props.mode} bg-${props.mode} shadow-sm`}>
       <div className="container-fluid">
         {/* <Link className="navbar-brand" to="/">{props.title}</Link> */}
-        <a className="navbar-brand fw-bold d-flex align-items-center" href="#">
+        <a className="navbar-brand fw-bold d-flex align-items-center" href="/">
           <FileText className="me-2" size={24} />
           {props.title}
         </a>
