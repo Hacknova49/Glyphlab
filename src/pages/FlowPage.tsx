@@ -29,58 +29,8 @@ const FLOW_STYLES: StyleName[] = [
   "Lines","Mixed","LEGO","Voxel","Glitch","Cross","Diamond","Diagonal","Disco",
 ];
 
-const STYLE_GLYPHS: Partial<Record<StyleName, string>> = {
-  ASCII:"@", Dither:"░", Blocks:"▉", Dots:"⠿", Pixel:"▥", Mosaic:"◇",
-  Braille:"⠿", Lines:"≋", Mixed:"▤", LEGO:"▦", Voxel:"▧", Glitch:"⌁",
-  Cross:"+", Diamond:"◇", Diagonal:"╱", Disco:"✦",
-};
-
 const CHARACTER_SETS: CharacterSetName[] = [
   "Standard","Classic","Ink","Binary","Hacker","Math","Katakana","Blocks",
-];
-
-const EFFECT_GROUPS = [
-  {
-    group: "COLOUR",
-    items: [
-      { name: "Grayscale",  glyph: "⬜" },
-      { name: "Saturation", glyph: "◈" },
-      { name: "Color",      glyph: "🌈" },
-    ],
-  },
-  {
-    group: "BLUR & LENS",
-    items: [
-      { name: "Gaussian Blur", glyph: "○" },
-      { name: "Lens Blur",     glyph: "◎" },
-      { name: "Tilt-Shift",    glyph: "⊟" },
-      { name: "Directional",   glyph: "→" },
-      { name: "Radial Blur",   glyph: "◉" },
-      { name: "Zoom Blur",     glyph: "⊕" },
-      { name: "Glassy",        glyph: "◻" },
-      { name: "Perspective",   glyph: "⌗" },
-    ],
-  },
-  {
-    group: "POST FX",
-    items: [
-      { name: "Levels",        glyph: "▬", pro: true },
-      { name: "Curves",        glyph: "〰", pro: true },
-      { name: "Vignette",      glyph: "⬛" },
-      { name: "Scan Lines",    glyph: "≡" },
-      { name: "CRT Curvature", glyph: "▬" },
-      { name: "Chromatic",     glyph: "⊕" },
-      { name: "Bloom",         glyph: "✦" },
-      { name: "Film Grain",    glyph: "▒" },
-      { name: "Glitch",        glyph: "⌁" },
-      { name: "RGB Split",     glyph: "⊕" },
-      { name: "Pixelate",      glyph: "▥" },
-      { name: "Halftone",      glyph: "○" },
-      { name: "Film Dust",     glyph: "·" },
-      { name: "Noise",         glyph: "▓" },
-      { name: "Sharpen",       glyph: "◆" },
-    ],
-  },
 ];
 
 const DEFAULT_NODES: FlowNode[] = [
@@ -244,7 +194,6 @@ export default function FlowPage() {
 
   // State
   const [zoom,           setZoom]           = useState(91);
-  const [leftTab,        setLeftTab]        = useState<"Styles"|"Effects">("Styles");
   const [nodes,          setNodes]          = useState<FlowNode[]>(DEFAULT_NODES);
   const [selId,          setSelId]          = useState<string>("style");
   const [sourceMode,     setSourceMode]     = useState<"Image"|"Video"|"Gradient">("Image");
@@ -452,60 +401,12 @@ export default function FlowPage() {
 
         <div style={{ display: "flex", gap: 8 }}>
           <button style={{ ...css.ghostBtn, background: T.blue, color: "#0a1628", border: "none", fontWeight: 700 }}>✦ Go Pro</button>
-          <button style={css.ghostBtn}>Help</button>
           <button style={css.ghostBtn}>Sign in</button>
         </div>
       </header>
 
       {/* BODY */}
       <div style={{ flex: 1, display: "flex", overflow: "hidden" }}>
-
-        {/* LEFT RAIL */}
-        <aside style={{ width: 198, flexShrink: 0, borderRight: `1px solid ${T.border}`, background: T.bgPanel, display: "flex", flexDirection: "column", overflow: "hidden" }}>
-          <div style={{ display: "flex", borderBottom: `1px solid ${T.border}` }}>
-            {(["Styles","Effects"] as const).map(t => (
-              <button key={t} onClick={() => setLeftTab(t)}
-                style={{ flex: 1, height: 36, border: "none", background: "transparent", cursor: "pointer", fontSize: 11, color: leftTab === t ? T.text : T.textMuted, borderBottom: leftTab === t ? `2px solid ${T.text}` : "2px solid transparent" }}>
-                {t}
-              </button>
-            ))}
-          </div>
-
-          <div style={{ flex: 1, overflowY: "auto", padding: 10 }}>
-            {leftTab === "Styles" ? (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
-                {FLOW_STYLES.map(s => (
-                  <button key={s} onClick={() => setStyle(s)}
-                    style={{ padding: "10px 4px", display: "flex", flexDirection: "column", alignItems: "center", gap: 4, background: style === s ? T.bgHover : T.bgControl, border: `1px solid ${style === s ? "rgba(255,255,255,0.3)" : T.border}`, color: T.text, fontSize: 9, cursor: "pointer" }}>
-                    <span style={{ fontSize: 18, fontFamily: "monospace" }}>{STYLE_GLYPHS[s] ?? "▤"}</span>
-                    {s}
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <>
-                {EFFECT_GROUPS.map(g => (
-                  <div key={g.group} style={{ marginBottom: 14 }}>
-                    <div style={{ fontSize: 8, color: T.textDim, letterSpacing: 1.1, marginBottom: 7 }}>{g.group}</div>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 5 }}>
-                      {g.items.map(item => (
-                        <button key={item.name} title={item.name}
-                          style={{ padding: "8px 4px", display: "flex", flexDirection: "column", alignItems: "center", gap: 3, background: T.bgControl, border: `1px solid ${T.border}`, color: "rgba(255,255,255,0.65)", fontSize: 8, cursor: "pointer", position: "relative" }}>
-                          <span style={{ fontSize: 14, fontFamily: "monospace", fontWeight: 700, color: T.accent }}>{item.glyph}</span>
-                          <span style={{ textAlign: "center", lineHeight: 1.3 }}>{item.name}</span>
-                          {"pro" in item && item.pro && <span style={{ position: "absolute", top: 2, right: 3, fontSize: 7, color: T.blue }}>PRO</span>}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-                <p style={{ fontSize: 9, color: T.textDim, textAlign: "center", marginTop: 6 }}>
-                  Drag one onto the graph, then wire it up.
-                </p>
-              </>
-            )}
-          </div>
-        </aside>
 
         {/* CANVAS */}
         <div style={{ flex: 1, position: "relative", overflow: "hidden", background: "#0a0a0a", backgroundImage: "radial-gradient(circle, rgba(255,255,255,0.07) 1px, transparent 1px)", backgroundSize: "22px 22px" }}

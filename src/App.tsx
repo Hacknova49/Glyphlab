@@ -34,8 +34,9 @@ import {
   ZoomOut,
 } from "lucide-react";
 import "./App.css";
+import "./studio/ascii-magic.css";
 import TechText from "./Components/TechText.jsx";
-import FlowPageComponent from "./pages/FlowPage";
+import { StudioWorkspace } from "./studio/StudioWorkspace";
 
 const DEFAULT_IMAGE_URL = `${import.meta.env.BASE_URL}wallpaper.jpg`;
 const DEFAULT_IMAGE_NAME = "Edit of wallpaper.jpg";
@@ -1120,8 +1121,6 @@ function Header({ studio = false, flow = false }: { studio?: boolean; flow?: boo
         <Link to="/app" className={studio ? "top-link active" : "top-link"}>Studio</Link>
         <Link to="/flow" className={flow ? "top-link active" : "top-link"}>Flow</Link>
         <Link to="/recipes" className="top-link">Looks</Link>
-        <Link to="/community" className="top-link">Gallery</Link>
-        <a href="/#how-it-works" className="top-link">How it works</a>
       </nav>
       <div className="top-actions">
         <Link to="/app" className="top-cta">Open studio <ArrowRight size={14} /></Link>
@@ -1198,7 +1197,6 @@ function HomePage() {
             </p>
             <div className="hero-actions">
               <button className="button-primary" onClick={() => navigate("/app")}>Make something <ArrowRight size={16} /></button>
-              <a className="quiet-link" href="#how-it-works"><Play size={14} /> See how it works</a>
             </div>
             <div className="hero-note"><span className="mini-lock">✳</span> Your media stays on your device <span className="dot-separator">·</span> No account needed</div>
           </div>
@@ -1218,25 +1216,12 @@ function HomePage() {
               :==:.`}</pre>
               <div className="art-caption"><span>AFTER HOURS</span><span>ASCII · PHOSPHOR GREEN</span></div>
             </div>
-            <div className="floating-chip chip-one"><span className="chip-pip" /> 12 LIVE STYLES</div>
+            <div className="floating-chip chip-one"><span className="chip-pip" /> MADE IN YOUR BROWSER</div>
             <div className="floating-chip chip-two"><Sparkles size={14} /> your photo, reimagined</div>
           </div>
         </section>
 
         <section className="trust-line"><span>MADE FOR CURIOUS EYES</span><span>POSTERS</span><span>PLAYLIST COVERS</span><span>PROFILE ART</span><span>JUST FOR FUN</span></section>
-
-        <section className="feature-section" id="how-it-works">
-          <div className="section-heading">
-            <span className="eyebrow">THE SMALL STUDIO</span>
-            <h2>One image. A whole new <em>language.</em></h2>
-            <p>Pick a texture, nudge a few controls, and watch the image change as you do.</p>
-          </div>
-          <div className="feature-grid">
-            <article className="feature-card"><span className="feature-number">01</span><div className="feature-icon"><ImagePlus size={19} /></div><h3>Bring your own</h3><p>Drop in a photo or video. The editor works locally, so your source never needs to leave your browser.</p></article>
-            <article className="feature-card"><span className="feature-number">02</span><div className="feature-icon"><WandSparkles size={19} /></div><h3>Find your texture</h3><p>Try expressive character, print, pixel, mosaic, and geometric treatments with live previews.</p></article>
-            <article className="feature-card"><span className="feature-number">03</span><div className="feature-icon"><ArrowDownToLine size={19} /></div><h3>Keep the good one</h3><p>Adjust the color and finish, then save an image or copy a text version to your clipboard.</p></article>
-          </div>
-        </section>
 
         <section className="looks-band">
           <div><span className="eyebrow">A FEW PLACES TO START</span><h2>Pick a mood, then make it <em>yours.</em></h2></div>
@@ -1657,68 +1642,12 @@ function StudioPage() {
         <div className="studio-heading">
           <div className="studio-title-block">
             <Link to="/" className="back-link"><ArrowLeft size={14} /> Home</Link>
-            <h1>The little image studio</h1>
-            <p>Choose a texture. Make some happy accidents.</p>
-          </div>
-          <div className="studio-tabs" role="tablist" aria-label="Studio mode">
-            <button role="tab" aria-selected={tab === "Realtime"} className={tab === "Realtime" ? "selected" : ""} onClick={() => setTab("Realtime")}>Realtime</button>
-            <button role="tab" aria-selected={tab === "Generative"} className={tab === "Generative" ? "selected" : ""} onClick={() => setTab("Generative")}>Prompt looks <Sparkles size={13} /></button>
+            <h1>GlyphLab Studio</h1>
+            <p>Pick a texture. Shape the output.</p>
           </div>
         </div>
 
-        {tab === "Generative" && (
-          <section className="prompt-bar">
-            <div className="prompt-copy"><span className="prompt-icon"><Sparkles size={16} /></span><div><strong>Describe a look</strong><small>Creates a local style-and-color recipe from your words.</small></div></div>
-            <input aria-label="Describe an art look" placeholder="e.g. warm retro pixels, neon blue glitch, ink on paper…" value={promptText} onChange={(event) => setPromptText(event.target.value)} onKeyDown={(event) => event.key === "Enter" && generateLook()} />
-            <button className="button-primary small" onClick={generateLook}>Make a look <ArrowRight size={14} /></button>
-          </section>
-        )}
-
         <div className="editor-grid">
-          <aside className="style-rail">
-            <div className="panel-title"><span>{sidebarTab === "Styles" ? "01 / TEXTURE" : "01 / TEXT EDITOR"}</span><button className="tiny-action" onClick={() => sidebarTab === "Styles" ? (setCategory("All"), setStyleSearch("")) : setDocumentText("")} aria-label={sidebarTab === "Styles" ? "Reset style filters" : "Clear document"}><RotateCcw size={13} /></button></div>
-            <div className="sidebar-tabs" role="tablist" aria-label="Source tools">
-              <button role="tab" aria-selected={sidebarTab === "Styles"} className={sidebarTab === "Styles" ? "selected" : ""} onClick={() => setSidebarTab("Styles")}>Styles</button>
-              <button role="tab" aria-selected={sidebarTab === "Text"} className={sidebarTab === "Text" ? "selected" : ""} onClick={() => setSidebarTab("Text")}><FileText size={12} /> Text</button>
-            </div>
-            {sidebarTab === "Styles" ? <>
-              <label className="searchbox"><span>⌕</span><input ref={styleSearchRef} aria-label="Search styles" placeholder="Find a style…" value={styleSearch} onChange={(event) => setStyleSearch(event.target.value)} /><kbd>/</kbd></label>
-              <div className="category-list" aria-label="Style categories">
-                {CATEGORIES.map((item) => <button key={item} className={category === item ? "category active" : "category"} onClick={() => setCategory(item)}>{item}</button>)}
-              </div>
-              <div className="style-list" role="listbox" aria-label="Art styles">
-                {visibleStyles.map((item) => (
-                  <button role="option" aria-selected={style === item.name} key={item.name} className={style === item.name ? "style-item active" : "style-item"} onClick={() => selectStyle(item.name)}>
-                    <span className="style-glyph">{item.glyph}</span><span>{item.name}</span>{style === item.name && <span className="style-check"><Check size={12} /></span>}
-                  </button>
-                ))}
-                {visibleStyles.length === 0 && <p className="empty-note">No matching textures.</p>}
-              </div>
-            </> : <div className="document-editor">
-              <textarea className="document-textarea" aria-label="Document text" spellCheck={false} value={documentText} onChange={(event) => setDocumentText(event.target.value)} />
-              <div className="document-actions">
-                <button className="text-button" onClick={() => textFileInputRef.current?.click()}><Upload size={12} /> Open</button>
-                <button className="text-button" onClick={saveTextDocument}><Save size={12} /> Save</button>
-                <button className="text-button" onClick={() => setDocumentText((text) => text.split(/\r?\n/).map((line) => line.replace(/[ \t]+/g, " ").trim()).join("\n"))}><Scissors size={12} /> Trim</button>
-                <button className="text-button" onClick={() => setDocumentText((text) => text.toUpperCase())}>UPPERCASE</button>
-              </div>
-              <label className="document-find"><Search size={12} /><input aria-label="Find a word" placeholder="Find a word" value={findText} onChange={(event) => setFindText(event.target.value)} /><span>{textStats.matches} found</span></label>
-              <div className="document-stats" aria-label="Document statistics">
-                {[
-                  ["Characters", textStats.characters],
-                  ["Words", textStats.words],
-                  ["Lines", textStats.lines],
-                  ["Vowels", textStats.vowels],
-                  ["Consonants", textStats.consonants],
-                  ["Bytes", textStats.bytes],
-                ].map(([label, value]) => <div key={label}><span>{label}</span><b>{value}</b></div>)}
-              </div>
-              <label className="text-source-toggle"><input type="checkbox" checked={useTextAsImage} onChange={(event) => setUseTextAsImage(event.target.checked)} /><span>Use my text as the image</span></label>
-              <input ref={textFileInputRef} className="hidden-input" type="file" accept=".txt,.md,.js,.html,.css,.json,text/*" aria-label="Open a text document" onChange={handleTextUpload} />
-            </div>}
-            <div className="local-note"><span className="status-dot" /><span>Rendering happens on your device</span></div>
-          </aside>
-
           <section className="preview-column">
             <div className="preview-toolbar">
               <div className="file-state"><span className="status-dot" /><span>{fileName || "SUNSET STUDY / SAMPLE"}</span></div>
@@ -1896,7 +1825,6 @@ function StudioPage() {
         </section>
       </div>}
       {notice && <div role="status" className="toast-message"><Check size={15} />{notice}<button onClick={() => setNotice("")} aria-label="Dismiss notification"><X size={13} /></button></div>}
-      <button className="help-fab" aria-label="Help" onClick={() => setPanel("help")}><CircleHelp size={17} /></button>
     </div>
   );
 }
@@ -2100,7 +2028,16 @@ function CommunityPage() {
 }
 
 function AppRoutes() {
-  return <Routes><Route path="/" element={<HomePage />} /><Route path="/app" element={<StudioPage />} /><Route path="/flow" element={<FlowPageComponent />} /><Route path="/recipes" element={<RecipesPage />} /><Route path="/community" element={<CommunityPage />} /><Route path="*" element={<HomePage />} /></Routes>;
+  return (
+    <Routes>
+      <Route path="/" element={<HomePage />} />
+      <Route path="/app" element={<StudioWorkspace initialMode="studio" />} />
+      <Route path="/flow" element={<StudioWorkspace initialMode="flow" />} />
+      <Route path="/recipes" element={<RecipesPage />} />
+      <Route path="/community" element={<CommunityPage />} />
+      <Route path="*" element={<HomePage />} />
+    </Routes>
+  );
 }
 
 export default function App() {

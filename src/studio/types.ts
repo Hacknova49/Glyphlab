@@ -1,0 +1,457 @@
+export type WorkspaceMode = "studio" | "flow";
+export type LeftRailMode = "Realtime" | "Generative";
+export type LeftExploreTab = "Explore" | "Favorites" | "Recipes";
+export type FlowLeftTab = "Styles" | "Effects";
+
+export type StyleCategoryId =
+  | "ascii-text"
+  | "pixel-blocks"
+  | "print-paper"
+  | "geometric"
+  | "distort"
+  | "blur-focus"
+  | "glitch-signal"
+  | "light-color"
+  | "glass"
+  | "material-texture";
+
+export type StyleEngineGroup =
+  | "characters"
+  | "asciiStudio"
+  | "keycap"
+  | "dither"
+  | "voxel"
+  | "mosaic"
+  | "lego"
+  | "pixel"
+  | "disco"
+  | "geometric"
+  | "print"
+  | "distort"
+  | "blur"
+  | "glitch"
+  | "lightColor"
+  | "glass"
+  | "material";
+
+export interface StyleDefinition {
+  id: string;
+  name: string;
+  category: StyleCategoryId;
+  categoryLabel: string;
+  engine: StyleEngineGroup;
+  tags: string[];
+  glyph: string;
+  isNew?: boolean;
+  isNewThisWeek?: boolean;
+  suggested?: boolean;
+  supportsDepth?: boolean;
+  supportsLights?: boolean;
+  /** Default overrides when this style is picked */
+  defaults?: Partial<StudioState>;
+}
+
+export type PropertyTab =
+  | "Engine"
+  | "Depth"
+  | "Animation"
+  | "Lights"
+  | "Color"
+  | "PostFX"
+  | "Mask"
+  | "Text";
+
+export type BackdropMode =
+  | "Blurred Image"
+  | "Solid Black"
+  | "Original Image"
+  | "None (Transparent)";
+
+export type CharBlendMode =
+  | "Normal"
+  | "Overlay"
+  | "Color Dodge"
+  | "Screen"
+  | "Lighter";
+
+export type ColorBlendMode =
+  | "Multiply"
+  | "Overlay"
+  | "Screen"
+  | "Color"
+  | "Hue"
+  | "Saturation"
+  | "Luminosity"
+  | "Soft Light"
+  | "Hard Light"
+  | "Color Burn"
+  | "Color Dodge";
+
+export type BlurType =
+  | "Off"
+  | "Gaussian"
+  | "Lens"
+  | "Tilt-Shift"
+  | "Directional"
+  | "Radial"
+  | "Zoom"
+  | "Glassy"
+  | "Perspective"
+  | "Progressive";
+
+export type AnimationType = "Signature" | "Shimmer";
+export type AnimationStyle =
+  | "Wave"
+  | "Ripple In"
+  | "Pulse"
+  | "Cascade Left → Right"
+  | "Cascade Right → Left"
+  | "Cascade Top → Bottom"
+  | "Cascade Bottom → Top"
+  | "Diagonal ↘"
+  | "Diagonal ↗";
+
+export type DitherAlgorithm =
+  | "Bayer 2×2"
+  | "Bayer 4×4"
+  | "Bayer 8×8"
+  | "Bayer 16×16"
+  | "Halftone (clustered dot)"
+  | "Radial"
+  | "Horizontal Lines"
+  | "Vertical Lines"
+  | "Diagonal Lines"
+  | "White Noise"
+  | "Blue Noise"
+  | "Floyd–Steinberg"
+  | "Atkinson"
+  | "Stucki"
+  | "Sierra Lite";
+
+export type DitherPalette =
+  | "Mono 1-bit"
+  | "Grey 2-bit"
+  | "Grey 3-bit"
+  | "Game Boy"
+  | "CGA Palette 0"
+  | "CGA Palette 1"
+  | "Pico-8 (16)"
+  | "C64-ish (16)"
+  | "NES-ish (16)"
+  | "3-bit RGB (8)"
+  | "Cyberpunk"
+  | "Pastel"
+  | "Risograph"
+  | "Sepia"
+  | "Original colours (preserve)"
+  | "Custom palette…";
+
+export type DitherChroma =
+  | "Standard"
+  | "Luminance only"
+  | "Per-channel R/G/B";
+
+export type MosaicTileShape = "Square" | "Wide" | "Tall";
+export type MaskTool = "Freehand" | "Rectangle" | "Ellipse";
+
+export interface LightSource {
+  id: string;
+  x: number; // 0..1
+  y: number; // 0..1
+  radius: number; // 5..100
+  intensity: number; // 0..100
+  color: string;
+}
+
+export type PostFXId =
+  | "vignette"
+  | "scanLines"
+  | "crtCurvature"
+  | "chromatic"
+  | "bloom"
+  | "characterBloom"
+  | "characterChromatic"
+  | "filmGrain"
+  | "glitch"
+  | "rgbSplit"
+  | "pixelate"
+  | "halftone"
+  | "filmDust"
+  | "noise"
+  | "sharpen"
+  | "blur"
+  | "levels"
+  | "curves"
+  | "ascii"
+  | "diffuse"
+  | "threshold"
+  | "reduceNoise"
+  | "pinch"
+  | "spherize"
+  | "twirl"
+  | "zigZag"
+  | "ripple"
+  | "polar"
+  | "shear"
+  | "fragment";
+
+export interface PostFXParams {
+  vignette: {
+    positionX: number;
+    positionY: number;
+    amount: number;
+    size: number;
+    feather: number;
+    roundness: number;
+    shape: "Round" | "Rectangular";
+    colour: string;
+  };
+  scanLines: { intensity: number; spacing: number; thickness: number; colour: string };
+  crtCurvature: { curvature: number };
+  chromatic: { centerX: number; centerY: number; offset: number; angle: number; radial: number };
+  bloom: {
+    spotlightX: number;
+    spotlightY: number;
+    spotlightRadius: number;
+    threshold: number;
+    intensity: number;
+    softness: number;
+    spread: number;
+    glow: number;
+    tint: string;
+    tintAmount: number;
+    vignette: number;
+    vignetteSoftness: number;
+  };
+  characterBloom: { intensity: number };
+  characterChromatic: { offset: number };
+  filmGrain: { intensity: number; colour: number };
+  glitch: { intensity: number; sliceSize: number; rgbSplit: number };
+  rgbSplit: { offset: number };
+  pixelate: { size: number };
+  halftone: { size: number; shape: "Dots" | "Squares" | "Lines"; colour: "From image" | "Black" | "White" };
+  filmDust: { density: number };
+  noise: { amount: number; size: number; colour: number };
+  sharpen: { amount: number };
+  blur: {
+    type: Exclude<BlurType, "Off">;
+    amount: number;
+    focus: number;
+    near: number;
+    far: number;
+    angle: number;
+  };
+  levels: { blackPoint: number; midtone: number; whitePoint: number };
+  curves: { lift: number; gamma: number; gain: number };
+  ascii: { density: number; opacity: number };
+  diffuse: { amount: number };
+  threshold: { level: number };
+  reduceNoise: { strength: number };
+  pinch: { amount: number };
+  spherize: { amount: number };
+  twirl: { angle: number };
+  zigZag: { amplitude: number; frequency: number };
+  ripple: { amplitude: number; wavelength: number };
+  polar: { amount: number };
+  shear: { amount: number };
+  fragment: { offset: number };
+}
+
+export interface TextOverlayLayer {
+  id: string;
+  enabled: boolean;
+  text: string;
+  font: string;
+  weight: "400" | "600" | "800";
+  italic: boolean;
+  align: "left" | "center" | "right";
+  colour: string;
+  size: number; // % of canvas height
+  tracking: number; // px
+  opacity: number; // 0..100
+  x: number; // % 0..100
+  y: number; // % 0..100
+  widthPct: number; // % for resize handles
+  shadowEnabled: boolean;
+  shadowType: "Realistic" | "Box";
+  shadowX: number;
+  shadowY: number;
+  shadowBlur: number;
+  shadowSpread: number;
+  shadowColour: string;
+  shadowOpacity: number; // 0..100
+}
+
+export interface CropState {
+  x: number; // 0..1
+  y: number; // 0..1
+  w: number; // 0..1
+  h: number; // 0..1
+  rotation: number; // 0, 90, 180, 270
+  ratio: string;
+}
+
+export interface StudioState {
+  styleId: string;
+  // Backdrop
+  backdropMode: BackdropMode;
+  backdropSoftness: number; // 0..60
+  backdropOpacity: number; // 0..100
+  // Characters / ASCII Studio / Keycap / Disco
+  fontSize: number; // 3..80
+  characterSetName: string;
+  customChars: string;
+  blendMode: CharBlendMode;
+  charOpacity: number; // 0..100
+  invertMapping: boolean;
+  dotGridOverlay: boolean;
+  randomizeCharacters: boolean;
+  uniformity: number; // 0..100 (Disco)
+  // Dither Engine
+  ditherAlgorithm: DitherAlgorithm;
+  ditherPalette: DitherPalette;
+  ditherChroma: DitherChroma;
+  ditherPixelSize: number; // 1..24
+  ditherStrength: number; // 0..100
+  ditherContrast: number; // 0..200
+  ditherThreshold: number; // 0..100
+  customPaletteHex: string;
+  // Pixel / Mosaic / LEGO / Voxel
+  cellSize: number; // 3..48
+  tileShape: MosaicTileShape;
+  hSpacing: number; // 50..150
+  vSpacing: number; // 50..150
+  topShade: number; // 0.5..2.0
+  lightSide: number; // 0.3..1.6
+  darkSide: number; // 0.1..1.2
+  outline: number; // 0..4
+  flipLight: boolean;
+  // Intensity
+  coverage: number; // 0..100
+  hideShadows: number; // 0..60
+  brightness: number; // -100..100
+  contrast: number; // -100..100
+  // Blur group inside Engine
+  blurType: BlurType;
+  blurAmount: number; // 0..100
+  // Depth
+  depthEnabled: boolean;
+  depthParallax: number;
+  depthFog: number;
+  depthFalloff: number;
+  // Animation
+  animationEnabled: boolean;
+  animationType: AnimationType;
+  animationSpeed: number; // 0..7
+  animationStyle: AnimationStyle;
+  animationIntensity: number; // 0..100
+  animationRandomness: number; // 0..100
+  // Lights
+  lightsEnabled: boolean;
+  lights: LightSource[];
+  // Color
+  colorPreset: string;
+  photoFilter: string;
+  tint: string;
+  tintOpacity: number; // 0..100
+  colorBlend: ColorBlendMode;
+  saturation: number; // 0..200
+  vibrance: number; // -100..100
+  hue: number; // -180..180
+  gradientMap: string;
+  grayscale: number; // 0..100
+  invertImage: boolean;
+  // Post FX
+  postFXEnabled: Record<PostFXId, boolean>;
+  postFXParams: PostFXParams;
+  // Mask
+  maskEnabled: boolean;
+  maskTool: MaskTool;
+  maskBrushSize: number; // 5..100
+  maskShowOverlay: boolean;
+  maskInvert: boolean;
+  // Text layers
+  textLayers: TextOverlayLayer[];
+  activeTextId: string | null;
+  // Crop
+  crop: CropState;
+  // Style-specific extra tuning (used by Distort/Glass/Glitch/Geometric/Material)
+  styleIntensity: number; // 0..100
+  styleScale: number; // 1..60
+  styleDetail: number; // 0..100
+  styleSeed: number;
+}
+
+export interface RecipePreset {
+  id: string;
+  name: string;
+  styleId: string;
+  note: string;
+  accent: string;
+  patch: Partial<StudioState>;
+  postFX?: Partial<Record<PostFXId, boolean>>;
+  isUser?: boolean;
+}
+
+export interface LibraryItem {
+  id: string;
+  title: string;
+  kind: "photo" | "render" | "video";
+  author: string;
+  width: number;
+  height: number;
+  palette: [string, string, string];
+  scene: "portrait" | "temple" | "neon" | "waves" | "botanical" | "cosmic" | "street" | "abstract" | "arch" | "sunset";
+  recommendedStyleId: string;
+  url?: string;
+}
+
+export type ExportFormat = "PNG" | "JPG" | "GIF" | "MP4" | "Text" | "HTML" | "SVG" | "JSON" | "Markdown";
+export type ExportDuration = 2 | 4 | 6;
+export type ExportScale = 1 | 2 | 3 | 4;
+
+// Flow Workspace types
+export type FlowNodeKind = "source" | "style" | "effect" | "output";
+export type FlowSourceType = "Image" | "Video" | "Gradient";
+
+export interface FlowEffectNodeData {
+  effectId: PostFXId | "grayscale" | "saturation" | "colorAdjust" | BlurType;
+  label: string;
+  category: "Colour" | "Blur & Lens" | "Post FX";
+  enabled: boolean;
+  params: Record<string, number | string | boolean>;
+}
+
+export interface FlowNode {
+  id: string;
+  kind: FlowNodeKind;
+  x: number;
+  y: number;
+  optionsOpen: boolean;
+  // source node
+  sourceType?: FlowSourceType;
+  sourceName?: string;
+  gradientColors?: [string, string];
+  // style node
+  styleId?: string;
+  styleTab?: "Characters" | "Depth" | "Intensity" | "Animation";
+  styleEnabled?: boolean;
+  styleConfig?: Partial<StudioState>;
+  // effect node
+  effect?: FlowEffectNodeData;
+  // output node
+  outputRatio?: string;
+  outputWidth?: number;
+  outputHeight?: number;
+}
+
+export interface FlowEdge {
+  id: string;
+  source: string;
+  target: string;
+}
+
+export interface FlowGraphState {
+  nodes: FlowNode[];
+  edges: FlowEdge[];
+}
