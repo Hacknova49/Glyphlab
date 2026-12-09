@@ -35,6 +35,7 @@ import {
 } from "lucide-react";
 import "./App.css";
 import TechText from "./Components/TechText.jsx";
+import FlowPageComponent from "./pages/FlowPage";
 
 const DEFAULT_IMAGE_URL = `${import.meta.env.BASE_URL}wallpaper.jpg`;
 const DEFAULT_IMAGE_NAME = "Edit of wallpaper.jpg";
@@ -43,18 +44,18 @@ const DEFAULT_IMAGE_NAME = "Edit of wallpaper.jpg";
 type StudioTab = "Realtime" | "Generative";
 type Panel = "library" | "recipes" | "export" | "help" | null;
 type StyleName =
-  | "ASCII"
-  | "Dither"
-  | "Blocks"
-  | "Dots"
-  | "Pixel"
-  | "Mosaic"
-  | "Braille"
-  | "Lines"
-  | "Mixed"
-  | "LEGO"
-  | "Voxel"
-  | "Glitch";
+  | "ASCII" | "Dither" | "Blocks" | "Dots" | "Pixel" | "Mosaic" | "Braille" | "Lines" | "Mixed" | "LEGO" | "Voxel" | "Glitch"
+  | "Cross" | "Diamond" | "Diagonal" | "Disco"
+  | "Keycap" | "Block"
+  | "Hex Mosaic" | "LED Matrix"
+  | "Stippling" | "Risograph" | "Comic" | "Sketch" | "Engraving" | "Warhol" | "Blueprint" | "Halftone" | "Woodblock" | "Posterize" | "Mezzotint" | "Pointillize" | "Crosshatch" | "CMYK Drops" | "Cyanotype" | "Honeycomb Screen" | "Crumpled Print"
+  | "Specimen" | "Low Poly" | "Droste" | "Truchet" | "Iso Extrude" | "Flow Field" | "Lattice" | "Topography" | "Forms" | "Schematic" | "Neon Grid" | "Thin-Film"
+  | "Smudge" | "Pinch" | "Spherize" | "Twirl" | "ZigZag" | "Ripple" | "Polar" | "Shear"
+  | "Motion Blur" | "Tilt-Shift" | "Gaussian Blur" | "Radial Blur"
+  | "CRT Screen" | "Pixel Sort" | "Forensics" | "Digital Distortion" | "Datamosh" | "Lofi" | "RGB Split" | "Scanline" | "Thermal" | "Beacon"
+  | "Anaglyph 3D" | "Gradient Map" | "Prism" | "Dreamdust" | "Light Wind" | "Kaleidoscope" | "Warpbloom" | "Duotone" | "Edge Glow" | "Aberration"
+  | "Frosted Glass" | "Tinted Glass" | "Shatter" | "Vitrine" | "Glass Orb" | "Fluted Glass" | "Cross Reeded" | "Hammered" | "Diamond Glass" | "Hexagon" | "Ice Crackle" | "Chevron Prism" | "Seedy Bubbles" | "Glass Pixel" | "Jello"
+  | "Waves" | "Oil Paint" | "Watercolor" | "Chrome" | "Marble" | "Molten Metal" | "Crystallize" | "Emboss" | "Petrol Sheen" | "Heat Tint";
 type CharacterSetName = "Standard" | "Classic" | "Ink" | "Binary" | "Hacker" | "Math" | "Katakana" | "Blocks";
 type ColorMode = "Style" | "Ink" | "C64";
 type RenderTheme = "Midnight" | "Amber" | "Mint" | "Paper";
@@ -123,19 +124,124 @@ type RenderOptions = {
 type WarpPointer = { active: boolean; x: number; y: number };
 type MaskPointer = { active: boolean; x: number; y: number };
 
-const STYLES: { name: StyleName; category: string; glyph: string }[] = [
-  { name: "ASCII", category: "Characters", glyph: "A" },
-  { name: "Dither", category: "Print", glyph: "▦" },
-  { name: "Blocks", category: "Geometric", glyph: "▰" },
-  { name: "Dots", category: "Geometric", glyph: "⠿" },
-  { name: "Pixel", category: "Retro", glyph: "▥" },
-  { name: "Mosaic", category: "Geometric", glyph: "◇" },
-  { name: "Braille", category: "Characters", glyph: "⠿" },
-  { name: "Lines", category: "Print", glyph: "≋" },
-  { name: "Mixed", category: "Characters", glyph: "▤" },
-  { name: "LEGO", category: "Geometric", glyph: "▦" },
-  { name: "Voxel", category: "Geometric", glyph: "▧" },
-  { name: "Glitch", category: "Retro", glyph: "⌁" },
+const STYLES: { name: StyleName; category: string; glyph: string; pro?: boolean }[] = [
+  // ASCII & Text
+  { name: "ASCII",      category: "ASCII & Text",    glyph: "@" },
+  { name: "Block",      category: "ASCII & Text",    glyph: "█" },
+  { name: "Dots",       category: "ASCII & Text",    glyph: "⠿" },
+  { name: "Mixed",      category: "ASCII & Text",    glyph: "▤" },
+  { name: "Braille",    category: "ASCII & Text",    glyph: "⠿" },
+  { name: "Keycap",     category: "ASCII & Text",    glyph: "⌨", pro: true },
+  // Pixel & Blocks
+  { name: "Pixel",      category: "Pixel & Blocks",  glyph: "▥" },
+  { name: "Mosaic",     category: "Pixel & Blocks",  glyph: "◇" },
+  { name: "LEGO",       category: "Pixel & Blocks",  glyph: "▦" },
+  { name: "Voxel",      category: "Pixel & Blocks",  glyph: "▧" },
+  { name: "Hex Mosaic", category: "Pixel & Blocks",  glyph: "⬡", pro: true },
+  { name: "LED Matrix", category: "Pixel & Blocks",  glyph: "⊞", pro: true },
+  // Print & Paper
+  { name: "Dither",          category: "Print & Paper", glyph: "▦" },
+  { name: "Stippling",       category: "Print & Paper", glyph: "·", pro: true },
+  { name: "Risograph",       category: "Print & Paper", glyph: "◈", pro: true },
+  { name: "Comic",           category: "Print & Paper", glyph: "✦", pro: true },
+  { name: "Sketch",          category: "Print & Paper", glyph: "✏", pro: true },
+  { name: "Engraving",       category: "Print & Paper", glyph: "≡", pro: true },
+  { name: "Warhol",          category: "Print & Paper", glyph: "⊕", pro: true },
+  { name: "Blueprint",       category: "Print & Paper", glyph: "⊞", pro: true },
+  { name: "Halftone",        category: "Print & Paper", glyph: "○", pro: true },
+  { name: "Woodblock",       category: "Print & Paper", glyph: "▓", pro: true },
+  { name: "Posterize",       category: "Print & Paper", glyph: "◼", pro: true },
+  { name: "Mezzotint",       category: "Print & Paper", glyph: "▒", pro: true },
+  { name: "Pointillize",     category: "Print & Paper", glyph: "●", pro: true },
+  { name: "Crosshatch",      category: "Print & Paper", glyph: "⊠", pro: true },
+  { name: "CMYK Drops",      category: "Print & Paper", glyph: "⬟", pro: true },
+  { name: "Cyanotype",       category: "Print & Paper", glyph: "◉", pro: true },
+  { name: "Honeycomb Screen",category: "Print & Paper", glyph: "⬡", pro: true },
+  { name: "Crumpled Print",  category: "Print & Paper", glyph: "❋", pro: true },
+  // Geometric
+  { name: "Blocks",     category: "Geometric",       glyph: "▰" },
+  { name: "Cross",      category: "Geometric",       glyph: "+" },
+  { name: "Diamond",    category: "Geometric",       glyph: "◇" },
+  { name: "Lines",      category: "Geometric",       glyph: "≋" },
+  { name: "Diagonal",   category: "Geometric",       glyph: "╱" },
+  { name: "Specimen",   category: "Geometric",       glyph: "◆", pro: true },
+  { name: "Low Poly",   category: "Geometric",       glyph: "△", pro: true },
+  { name: "Droste",     category: "Geometric",       glyph: "◎", pro: true },
+  { name: "Truchet",    category: "Geometric",       glyph: "⌒", pro: true },
+  { name: "Iso Extrude",category: "Geometric",       glyph: "⬡", pro: true },
+  { name: "Flow Field", category: "Geometric",       glyph: "~", pro: true },
+  { name: "Lattice",    category: "Geometric",       glyph: "⊞", pro: true },
+  { name: "Topography", category: "Geometric",       glyph: "≈", pro: true },
+  { name: "Forms",      category: "Geometric",       glyph: "○", pro: true },
+  { name: "Schematic",  category: "Geometric",       glyph: "⌗", pro: true },
+  { name: "Neon Grid",  category: "Geometric",       glyph: "⊹", pro: true },
+  // Distort
+  { name: "Smudge",     category: "Distort",         glyph: "~", pro: true },
+  { name: "Pinch",      category: "Distort",         glyph: "⊙", pro: true },
+  { name: "Spherize",   category: "Distort",         glyph: "●", pro: true },
+  { name: "Twirl",      category: "Distort",         glyph: "⌀", pro: true },
+  { name: "ZigZag",     category: "Distort",         glyph: "⌇", pro: true },
+  { name: "Ripple",     category: "Distort",         glyph: "≈", pro: true },
+  { name: "Polar",      category: "Distort",         glyph: "◎", pro: true },
+  { name: "Shear",      category: "Distort",         glyph: "⌗", pro: true },
+  // Blur & Focus
+  { name: "Motion Blur",   category: "Blur & Focus", glyph: "→", pro: true },
+  { name: "Tilt-Shift",    category: "Blur & Focus", glyph: "⊟", pro: true },
+  { name: "Gaussian Blur", category: "Blur & Focus", glyph: "○", pro: true },
+  { name: "Radial Blur",   category: "Blur & Focus", glyph: "◎", pro: true },
+  // Glitch & Signal
+  { name: "CRT Screen",         category: "Glitch & Signal", glyph: "▬", pro: true },
+  { name: "Pixel Sort",         category: "Glitch & Signal", glyph: "▌", pro: true },
+  { name: "Forensics",          category: "Glitch & Signal", glyph: "⊹", pro: true },
+  { name: "Digital Distortion", category: "Glitch & Signal", glyph: "⌁", pro: true },
+  { name: "Datamosh",           category: "Glitch & Signal", glyph: "▓", pro: true },
+  { name: "Lofi",               category: "Glitch & Signal", glyph: "⊟", pro: true },
+  { name: "RGB Split",          category: "Glitch & Signal", glyph: "⊕", pro: true },
+  { name: "Scanline",           category: "Glitch & Signal", glyph: "≡", pro: true },
+  { name: "Thermal",            category: "Glitch & Signal", glyph: "◈", pro: true },
+  { name: "Beacon",             category: "Glitch & Signal", glyph: "◉", pro: true },
+  // Light & Color
+  { name: "Disco",          category: "Light & Color", glyph: "✦" },
+  { name: "Anaglyph 3D",   category: "Light & Color", glyph: "⊕", pro: true },
+  { name: "Gradient Map",  category: "Light & Color", glyph: "▓", pro: true },
+  { name: "Prism",         category: "Light & Color", glyph: "◈", pro: true },
+  { name: "Dreamdust",     category: "Light & Color", glyph: "✦", pro: true },
+  { name: "Light Wind",    category: "Light & Color", glyph: "~", pro: true },
+  { name: "Kaleidoscope",  category: "Light & Color", glyph: "◎", pro: true },
+  { name: "Warpbloom",     category: "Light & Color", glyph: "✿", pro: true },
+  { name: "Duotone",       category: "Light & Color", glyph: "◑", pro: true },
+  { name: "Edge Glow",     category: "Light & Color", glyph: "⊹", pro: true },
+  { name: "Aberration",    category: "Light & Color", glyph: "⊕", pro: true },
+  // Glass
+  { name: "Frosted Glass",    category: "Glass", glyph: "◻", pro: true },
+  { name: "Tinted Glass",     category: "Glass", glyph: "◼", pro: true },
+  { name: "Shatter",          category: "Glass", glyph: "✦", pro: true },
+  { name: "Vitrine",          category: "Glass", glyph: "⬜", pro: true },
+  { name: "Glass Orb",        category: "Glass", glyph: "●", pro: true },
+  { name: "Fluted Glass",     category: "Glass", glyph: "≡", pro: true },
+  { name: "Cross Reeded",     category: "Glass", glyph: "+", pro: true },
+  { name: "Hammered",         category: "Glass", glyph: "○", pro: true },
+  { name: "Diamond Glass",    category: "Glass", glyph: "◇", pro: true },
+  { name: "Hexagon",          category: "Glass", glyph: "⬡", pro: true },
+  { name: "Ice Crackle",      category: "Glass", glyph: "✦", pro: true },
+  { name: "Chevron Prism",    category: "Glass", glyph: "⌒", pro: true },
+  { name: "Seedy Bubbles",    category: "Glass", glyph: "●", pro: true },
+  { name: "Glass Pixel",      category: "Glass", glyph: "▥", pro: true },
+  { name: "Jello",            category: "Glass", glyph: "⌀", pro: true },
+  // Material & Texture
+  { name: "Waves",        category: "Material & Texture", glyph: "≈", pro: true },
+  { name: "Oil Paint",    category: "Material & Texture", glyph: "✦", pro: true },
+  { name: "Watercolor",   category: "Material & Texture", glyph: "◈", pro: true },
+  { name: "Chrome",       category: "Material & Texture", glyph: "◎", pro: true },
+  { name: "Thin-Film",    category: "Material & Texture", glyph: "◉", pro: true },
+  { name: "Marble",       category: "Material & Texture", glyph: "⌀", pro: true },
+  { name: "Molten Metal", category: "Material & Texture", glyph: "▓", pro: true },
+  { name: "Crystallize",  category: "Material & Texture", glyph: "✦", pro: true },
+  { name: "Emboss",       category: "Material & Texture", glyph: "▰", pro: true },
+  { name: "Petrol Sheen", category: "Material & Texture", glyph: "◈", pro: true },
+  { name: "Heat Tint",    category: "Material & Texture", glyph: "⊹", pro: true },
+  // Retro (keep for compat)
+  { name: "Glitch",   category: "Glitch & Signal", glyph: "⌁" },
 ];
 
 const RECIPES: { name: string; style: StyleName; color: string; note: string }[] = [
@@ -147,7 +253,7 @@ const RECIPES: { name: string; style: StyleName; color: string; note: string }[]
   { name: "Signal Lost", style: "Glitch", color: "#bba2ff", note: "Violet signal · scan lines" },
 ];
 
-const CATEGORIES = ["All", "Characters", "Geometric", "Print", "Retro"];
+const CATEGORIES = ["All", "ASCII & Text", "Pixel & Blocks", "Print & Paper", "Geometric", "Distort", "Blur & Focus", "Glitch & Signal", "Light & Color", "Glass", "Material & Texture"];
 const RAMP = " .,:;irsXA253hMHGS#9B&@";
 const CHARACTER_SETS: Record<CharacterSetName, string> = {
   Standard: RAMP,
@@ -563,63 +669,168 @@ function renderArtwork(
         : 0;
       const charIndex = Math.max(0, Math.min(chars.length - 1, Math.round(luma * (chars.length - 1) + jitterOffset)));
 
-      if (style === "ASCII" || style === "Mixed") {
-        ctx.fillStyle = fill;
-        if (style === "Mixed" && (x + y) % 4 === 0) {
-          ctx.fillRect(cellX, cellY, cellW, cellH);
-        } else {
-          ctx.fillText(chars[charIndex], cellX + cellW / 2, cellY + cellH / 2);
-        }
-      } else if (style === "Braille") {
-        const code = Math.max(0, Math.min(255, Math.round(luma * 255)));
-        ctx.fillStyle = fill;
-        ctx.fillText(String.fromCharCode(0x2800 + code), cellX + cellW / 2, cellY + cellH / 2);
-      } else if (style === "Dither") {
-        const threshold = BAYER[y % 4][x % 4] / 16;
-        if (luma > threshold) {
+        if (style === "ASCII" || style === "Mixed" || style === "Block" || style === "Keycap") {
           ctx.fillStyle = fill;
-          ctx.fillRect(cellX, cellY, cellW * 0.88, cellH * 0.88);
-        }
-      } else if (style === "Dots") {
-        ctx.fillStyle = fill;
-        ctx.beginPath();
-        ctx.arc(cellX + cellW / 2, cellY + cellH / 2, Math.max(1, luma * cellH * 0.45), 0, Math.PI * 2);
-        ctx.fill();
-      } else if (style === "Lines") {
-        ctx.strokeStyle = fill;
-        ctx.globalAlpha = 0.15 + luma * 0.85;
-        ctx.lineWidth = Math.max(1, cellH * 0.09);
-        ctx.beginPath();
-        ctx.moveTo(cellX, cellY + cellH / 2);
-        ctx.lineTo(cellX + cellW, cellY + cellH / 2);
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      } else {
-        ctx.fillStyle = fill;
-        const gap = style === "Pixel" ? 0 : cellW * 0.08;
-        const size = cellW * (0.25 + luma * 0.72);
-        ctx.fillRect(cellX + gap, cellY + gap, style === "Blocks" ? cellW - gap : size, style === "Blocks" ? cellH - gap : size);
-        if (style === "Voxel" || style === "LEGO") {
-          ctx.fillStyle = "rgba(255,255,255,.18)";
-          ctx.fillRect(cellX + gap, cellY + gap, Math.max(1, size * 0.16), Math.max(1, size * 0.16));
-          if (style === "LEGO" && luma > 0.48) {
+          if (style === "Mixed" && (x + y) % 4 === 0) {
+            ctx.fillRect(cellX, cellY, cellW, cellH);
+          } else if (style === "Block") {
+            ctx.fillRect(cellX, cellY, cellW, cellH);
+          } else if (style === "Keycap") {
+            ctx.fillStyle = fill;
+            ctx.fillRect(cellX + 1, cellY + 1, cellW - 2, cellH - 2);
+            ctx.strokeStyle = "rgba(255,255,255,0.15)";
+            ctx.lineWidth = 0.5;
+            ctx.strokeRect(cellX + 1, cellY + 1, cellW - 2, cellH - 2);
+          } else {
+            ctx.fillText(chars[charIndex], cellX + cellW / 2, cellY + cellH / 2);
+          }
+        } else if (style === "Braille") {
+          const code = Math.max(0, Math.min(255, Math.round(luma * 255)));
+          ctx.fillStyle = fill;
+          ctx.fillText(String.fromCharCode(0x2800 + code), cellX + cellW / 2, cellY + cellH / 2);
+        } else if (style === "Dither" || style === "Stippling" || style === "Mezzotint") {
+          const threshold = BAYER[y % 4][x % 4] / 16;
+          if (luma > threshold) {
+            ctx.fillStyle = fill;
+            ctx.fillRect(cellX, cellY, cellW * 0.88, cellH * 0.88);
+          }
+        } else if (style === "Dots" || style === "Pointillize" || style === "Halftone") {
+          ctx.fillStyle = fill;
+          ctx.beginPath();
+          ctx.arc(cellX + cellW / 2, cellY + cellH / 2, Math.max(1, luma * cellH * 0.45), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (style === "Cross" || style === "Crosshatch" || style === "Cross Reeded") {
+          if (luma > 0.1) {
+            ctx.strokeStyle = fill;
+            ctx.lineWidth = Math.max(0.5, cellH * 0.12 * luma);
+            const cx = cellX + cellW / 2;
+            const cy = cellY + cellH / 2;
+            const arm = cellW * 0.42 * luma;
             ctx.beginPath();
-            ctx.arc(cellX + cellW / 2, cellY + cellH * 0.29, Math.max(1, cellH * 0.11), 0, Math.PI * 2);
+            ctx.moveTo(cx - arm, cy); ctx.lineTo(cx + arm, cy);
+            ctx.moveTo(cx, cy - arm); ctx.lineTo(cx, cy + arm);
+            ctx.stroke();
+          }
+        } else if (style === "Diamond" || style === "Diamond Glass") {
+          if (luma > 0.1) {
+            ctx.fillStyle = fill;
+            const cx = cellX + cellW / 2;
+            const cy = cellY + cellH / 2;
+            const r  = cellW * 0.42 * luma;
+            ctx.beginPath();
+            ctx.moveTo(cx,     cy - r);
+            ctx.lineTo(cx + r, cy);
+            ctx.lineTo(cx,     cy + r);
+            ctx.lineTo(cx - r, cy);
+            ctx.closePath();
             ctx.fill();
           }
+        } else if (style === "Lines" || style === "Scanline" || style === "Engraving") {
+          ctx.strokeStyle = fill;
+          ctx.globalAlpha = 0.15 + luma * 0.85;
+          ctx.lineWidth = Math.max(1, cellH * 0.09);
+          ctx.beginPath();
+          ctx.moveTo(cellX, cellY + cellH / 2);
+          ctx.lineTo(cellX + cellW, cellY + cellH / 2);
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        } else if (style === "Diagonal") {
+          if (luma > 0.1) {
+            ctx.strokeStyle = fill;
+            ctx.lineWidth = Math.max(0.5, cellH * 0.1);
+            ctx.globalAlpha = luma;
+            ctx.beginPath();
+            ctx.moveTo(cellX, cellY + cellH);
+            ctx.lineTo(cellX + cellW, cellY);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
+        } else if (style === "Hexagon" || style === "Honeycomb Screen" || style === "Hex Mosaic") {
+          if (luma > 0.1) {
+            ctx.fillStyle = fill;
+            const cx = cellX + cellW / 2;
+            const cy = cellY + cellH / 2;
+            const r  = cellW * 0.45 * luma;
+            ctx.beginPath();
+            for (let k = 0; k < 6; k++) {
+              const angle = (Math.PI / 3) * k - Math.PI / 6;
+              const px = cx + r * Math.cos(angle);
+              const py = cy + r * Math.sin(angle);
+              k === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py);
+            }
+            ctx.closePath();
+            ctx.fill();
+          }
+        } else if (style === "Truchet") {
+          ctx.strokeStyle = fill;
+          ctx.lineWidth = Math.max(0.5, cellH * 0.1);
+          ctx.globalAlpha = luma;
+          ctx.beginPath();
+          if ((x + y) % 2 === 0) {
+            ctx.arc(cellX,        cellY + cellH, cellW * 0.5, -Math.PI / 2, 0);
+          } else {
+            ctx.arc(cellX + cellW, cellY,        cellW * 0.5, Math.PI / 2, Math.PI);
+          }
+          ctx.stroke();
+          ctx.globalAlpha = 1;
+        } else if (style === "Disco" || style === "Kaleidoscope" || style === "Warpbloom") {
+          ctx.fillStyle = `hsl(${(x * 23 + y * 17) % 360}, 80%, ${40 + luma * 40}%)`;
+          ctx.beginPath();
+          ctx.arc(cellX + cellW / 2, cellY + cellH / 2, Math.max(1, luma * cellH * 0.45), 0, Math.PI * 2);
+          ctx.fill();
+        } else if (style === "Duotone" || style === "Gradient Map" || style === "Prism") {
+          const t = luma;
+          const r2 = Math.round(255 * t);
+          const b2 = Math.round(255 * (1 - t));
+          ctx.fillStyle = `rgb(${r2},0,${b2})`;
+          ctx.fillRect(cellX, cellY, cellW, cellH);
+        } else if (style === "Blueprint" || style === "Schematic") {
+          ctx.fillStyle = `rgba(30,80,200,${luma * 0.9})`;
+          ctx.fillRect(cellX, cellY, cellW, cellH);
+          if (luma > 0.5) {
+            ctx.strokeStyle = "rgba(100,160,255,0.6)";
+            ctx.lineWidth = 0.5;
+            ctx.strokeRect(cellX, cellY, cellW, cellH);
+          }
+        } else if (style === "Thermal") {
+          const h = (1 - luma) * 240;
+          ctx.fillStyle = `hsl(${h},100%,50%)`;
+          ctx.fillRect(cellX, cellY, cellW, cellH);
+        } else if (style === "RGB Split" || style === "Aberration" || style === "Anaglyph 3D") {
+          ctx.fillStyle = `rgba(255,0,0,${luma * 0.8})`;
+          ctx.fillRect(cellX - 2, cellY, cellW, cellH);
+          ctx.fillStyle = `rgba(0,0,255,${luma * 0.8})`;
+          ctx.fillRect(cellX + 2, cellY, cellW, cellH);
+        } else {
+          // All other styles — solid rect scaled by luma
+          ctx.fillStyle = fill;
+          const gap  = cellW * 0.08;
+          const size = cellW * (0.25 + luma * 0.72);
+          ctx.fillRect(cellX + gap, cellY + gap,
+            ["Blocks","Pixel","LED Matrix","Glass Pixel"].includes(style) ? cellW - gap : size,
+            ["Blocks","Pixel","LED Matrix","Glass Pixel"].includes(style) ? cellH - gap : size
+          );
+          if (["Voxel","LEGO","Crystallize","Emboss"].includes(style)) {
+            ctx.fillStyle = "rgba(255,255,255,.18)";
+            ctx.fillRect(cellX + gap, cellY + gap, Math.max(1, size * 0.16), Math.max(1, size * 0.16));
+            if (style === "LEGO" && luma > 0.48) {
+              ctx.beginPath();
+              ctx.arc(cellX + cellW / 2, cellY + cellH * 0.29, Math.max(1, cellH * 0.11), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+          if (["Mosaic","Hex Mosaic","Vitrine"].includes(style)) {
+            ctx.save();
+            ctx.translate(cellX + cellW / 2, cellY + cellH / 2);
+            ctx.rotate((x + y) % 2 ? Math.PI / 4 : 0);
+            ctx.fillRect(-size / 2, -size / 2, size, size);
+            ctx.restore();
+          }
+          if (["Glitch","Digital Distortion","Datamosh"].includes(style) && (x * 7 + y * 11) % 37 === 0) {
+            ctx.fillStyle = "#ff5d7a";
+            ctx.fillRect(cellX - cellW, cellY, cellW * 2, cellH);
+          }
         }
-        if (style === "Mosaic") {
-          ctx.save();
-          ctx.translate(cellX + cellW / 2, cellY + cellH / 2);
-          ctx.rotate((x + y) % 2 ? Math.PI / 4 : 0);
-          ctx.fillRect(-size / 2, -size / 2, size, size);
-          ctx.restore();
-        }
-        if (style === "Glitch" && (x * 7 + y * 11) % 37 === 0) {
-          ctx.fillStyle = "#ff5d7a";
-          ctx.fillRect(cellX - cellW, cellY, cellW * 2, cellH);
-        }
-      }
     }
   }
   ctx.globalAlpha = 1;
@@ -1064,7 +1275,7 @@ function StudioPage() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const textFileInputRef = useRef<HTMLInputElement>(null);
   const styleSearchRef = useRef<HTMLInputElement>(null);
-  const [style, setStyle] = useState<StyleName>("Dither");
+  const [style, setStyle] = useState<StyleName>("ASCII");
   const [tab, setTab] = useState<StudioTab>("Realtime");
   const [activeTool, setActiveTool] = useState<StudioTool>("Characters");
   const [sidebarTab, setSidebarTab] = useState<"Styles" | "Text">("Styles");
@@ -1690,7 +1901,7 @@ function StudioPage() {
   );
 }
 
-function FlowPage() {
+function FlowPage_Legacy() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1889,7 +2100,7 @@ function CommunityPage() {
 }
 
 function AppRoutes() {
-  return <Routes><Route path="/" element={<HomePage />} /><Route path="/app" element={<StudioPage />} /><Route path="/flow" element={<FlowPage />} /><Route path="/recipes" element={<RecipesPage />} /><Route path="/community" element={<CommunityPage />} /><Route path="*" element={<HomePage />} /></Routes>;
+  return <Routes><Route path="/" element={<HomePage />} /><Route path="/app" element={<StudioPage />} /><Route path="/flow" element={<FlowPageComponent />} /><Route path="/recipes" element={<RecipesPage />} /><Route path="/community" element={<CommunityPage />} /><Route path="*" element={<HomePage />} /></Routes>;
 }
 
 export default function App() {
