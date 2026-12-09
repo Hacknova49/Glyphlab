@@ -1,47 +1,25 @@
+# Glyphlab
 
-**Use your preferred IDE**
+Glyphlab is a browser-based image studio for character art, dithering, pixel textures, and print-inspired effects. Image and video previews are processed locally in the browser.
 
-If you want to work locally using your own IDE, you can clone this repo and push changes. Pushed changes will also be reflected in Lovable.
+The interface uses Tailwind CSS v4 with Vite, plus custom component styles in `src/App.css`.
 
-The only requirement is having Node.js & npm installed - [install with nvm](https://github.com/nvm-sh/nvm#installing-and-updating)
-
-Follow these steps:
+## Run locally
 
 ```sh
-# Step 1: Clone the repository using the project's Git URL.
-git clone <YOUR_GIT_URL>
-
-# Step 2: Navigate to the project directory.
-cd <YOUR_PROJECT_NAME>
-
-# Step 3: Install the necessary dependencies.
-npm i
-
-# Step 4: Start the development server with auto-reloading and an instant preview.
+npm install
 npm run dev
 ```
 
-**Edit a file directly in GitHub**
+Open the Vite URL shown in the terminal. `npm run build` creates the production site in `dist/`; `npm run preview` serves that build locally.
 
-- Navigate to the desired file(s).
-- Click the "Edit" button (pencil icon) at the top right of the file view.
-- Make your changes and commit the changes.
+## Studio features
 
-**Use GitHub Codespaces**
+- Upload or drop in an image or video, or start with the built-in sunset sample.
+- Explore 12 realtime styles and filter them by category.
+- Tune texture density, contrast, saturation, ink color, scanlines, vignette, and signal drift.
+- Apply six built-in looks or describe a prompt to choose a local style-and-color recipe.
+- Export a PNG at 1×, 2×, or 3×, or copy a text rendering to the clipboard.
+- Use `/` to focus the style search and `Escape` to dismiss a dialog.
 
-- Navigate to the main page of your repository.
-- Click on the "Code" button (green button) near the top right.
-- Select the "Codespaces" tab.
-- Click on "New codespace" to launch a new Codespace environment.
-- Edit files directly within the Codespace and commit and push your changes once you're done.
-
-## What technologies are used for this project?
-
-This project is built with:
-
-- Vite
-- TypeScript
-- React
-- shadcn-ui
-- Tailwind CSS
-
+Prompt looks are local presets; they do not call an AI generation service.
