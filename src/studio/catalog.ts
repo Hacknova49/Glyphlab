@@ -508,16 +508,19 @@ export const DEFAULT_RECIPES: RecipePreset[] = [
 ];
 
 export const LIBRARY_ITEMS: LibraryItem[] = [
-  { id: "demo-141", title: "Portrait Study 141", kind: "photo", author: "Demo Gallery", width: 1497, height: 2000, palette: ["#121622", "#e65c7b", "#4be2d5"], scene: "portrait", recommendedStyleId: "asciiStudio" },
-  { id: "bg-2", title: "Classical Ruins (bg-2.jpg)", kind: "photo", author: "Demo Gallery", width: 1400, height: 1400, palette: ["#14202b", "#d9825b", "#9cd1d8"], scene: "temple", recommendedStyleId: "characters" },
-  { id: "wallpaper", title: "Studio Wallpaper", kind: "photo", author: "Included", width: 1600, height: 1000, palette: ["#0f172a", "#38bdf8", "#f472b6"], scene: "sunset", recommendedStyleId: "dither", url: `${import.meta.env.BASE_URL}wallpaper.jpg` },
-  { id: "eye-neon", title: "Psychedelic Eyes", kind: "render", author: "Ascii Magic", width: 1200, height: 1200, palette: ["#080a0e", "#ff2a7a", "#3bf6ff"], scene: "neon", recommendedStyleId: "disco" },
-  { id: "ocean-swell", title: "Pacific Swell", kind: "video", author: "Motion Loop", width: 1280, height: 960, palette: ["#061c2e", "#1d7a9e", "#e2f5ff"], scene: "waves", recommendedStyleId: "waves" },
-  { id: "monolith-arch", title: "Brutalist Arch", kind: "photo", author: "Editorial", width: 1200, height: 1500, palette: ["#18181b", "#a1a1aa", "#f4f4f5"], scene: "arch", recommendedStyleId: "lego" },
-  { id: "botanical-fern", title: "Monstera Nocturne", kind: "photo", author: "Studio", width: 1200, height: 1500, palette: ["#071c12", "#22c55e", "#bef264"], scene: "botanical", recommendedStyleId: "braille" },
-  { id: "nebula-core", title: "Nebula Horizon", kind: "render", author: "Cosmos", width: 1400, height: 1000, palette: ["#090517", "#a855f7", "#fb7185"], scene: "cosmic", recommendedStyleId: "neon-grid" },
-  { id: "tokyo-rain", title: "Shibuya Rain Loop", kind: "video", author: "Motion Loop", width: 1280, height: 960, palette: ["#0b091a", "#00f0ff", "#ff2e93"], scene: "street", recommendedStyleId: "crt-screen" },
-  { id: "chrome-folds", title: "Liquid Chrome", kind: "render", author: "Material", width: 1200, height: 1200, palette: ["#111318", "#94a3b8", "#f8fafc"], scene: "abstract", recommendedStyleId: "chrome" },
+  { id: "ville-kaisla-garage", title: "Garage Audi R8", kind: "photo", author: "Ville Kaisla", width: 3519, height: 5281, palette: ["#0d1117", "#e2e8f0", "#38bdf8"], recommendedStyleId: "asciiStudio", url: `${import.meta.env.BASE_URL}assets/aistudio/ville-kaisla-HNCSCpWrVJA-unsplash_fe71e6ef.jpg` },
+  { id: "bastien-towers", title: "Skyline Towers & Jet", kind: "photo", author: "Bastien Nvs", width: 2098, height: 3038, palette: ["#1e293b", "#14b8a6", "#f8fafc"], recommendedStyleId: "characters", url: `${import.meta.env.BASE_URL}assets/aistudio/bastien-nvs-8WMK8cTY_z0-unsplash_e1bfd3e4.jpg` },
+  { id: "samuel-headlight", title: "Burnt Orange Headlight", kind: "photo", author: "Samuel Elias Nadler", width: 4608, height: 3456, palette: ["#1c0f08", "#f97316", "#fbbf24"], recommendedStyleId: "dither", url: `${import.meta.env.BASE_URL}assets/aistudio/samuel-elias-nadler-w8RT-3E61Ys-unsplash_3b7a2231.jpg` },
+  { id: "teodor-camera", title: "Flexaret TLR & Spread", kind: "photo", author: "Teodor Skrebnev", width: 3207, height: 3207, palette: ["#1f1c18", "#d6d3d1", "#eab308"], recommendedStyleId: "halftone", url: `${import.meta.env.BASE_URL}assets/aistudio/teodor-skrebnev-rQw2ZwhdV74-unsplash_037bd985.jpg` },
+  { id: "cesar-portrait", title: "Monochrome Profile", kind: "photo", author: "Cesar Rincon", width: 3220, height: 3220, palette: ["#09090b", "#71717a", "#f4f4f5"], recommendedStyleId: "stippling", url: `${import.meta.env.BASE_URL}assets/aistudio/cesar-rincon-XHVpWcr5grQ-unsplash_0d59cc39.jpg` },
+  { id: "roberto-forest", title: "Autumn Forest R8", kind: "photo", author: "Roberto Nickson", width: 3648, height: 5472, palette: ["#1c140d", "#ea580c", "#fed7aa"], recommendedStyleId: "risograph", url: `${import.meta.env.BASE_URL}assets/aistudio/roberto-nickson-Yp9FdEqaCdk-unsplash_fbc20b54.jpg` },
+  { id: "van-jellyfish", title: "Deep Sea Jellyfish", kind: "photo", author: "Van Tien Le", width: 4000, height: 6000, palette: ["#050a14", "#f59e0b", "#fde68a"], recommendedStyleId: "neon-grid", url: `${import.meta.env.BASE_URL}assets/aistudio/van-tien-le-SJyyLecBE8k-unsplash_dd90cd1e.jpg` },
+  { id: "arlind-carnival", title: "Night Fairground", kind: "photo", author: "Arlind Photography", width: 5472, height: 3648, palette: ["#0f0b18", "#fb7185", "#fde047"], recommendedStyleId: "disco", url: `${import.meta.env.BASE_URL}assets/aistudio/arlind-photography-xjtnPbpfXIw-unsplash_c3a1d11b.jpg` },
+  { id: "paris-veil", title: "Olive Veil Study", kind: "photo", author: "Paris Bilal", width: 4000, height: 6000, palette: ["#1a2417", "#65a30d", "#f8fafc"], recommendedStyleId: "braille", url: `${import.meta.env.BASE_URL}assets/aistudio/paris-bilal-yxRf1BqAb00-unsplash_76373149.jpg` },
+  { id: "vitalii-columns", title: "Neoclassical Facade", kind: "photo", author: "Vitalii Onyshchuk", width: 4672, height: 7008, palette: ["#27221d", "#d6cbbd", "#fef3c7"], recommendedStyleId: "engraving", url: `${import.meta.env.BASE_URL}assets/aistudio/vitalii-onyshchuk-YLZg5hE8wtA-unsplash_9f571977.jpg` },
+  { id: "kenny-challenger", title: "Forest Road Challenger", kind: "photo", author: "Kenny Gaines", width: 5172, height: 7241, palette: ["#141918", "#94a3b8", "#ef4444"], recommendedStyleId: "crt-screen", url: `${import.meta.env.BASE_URL}assets/aistudio/kenny-gaines-TbCNH5D3W0c-unsplash_98688a11.jpg` },
+  { id: "miguel-mini", title: "Classic Mini Grille", kind: "photo", author: "Miguel Sousa", width: 4160, height: 6240, palette: ["#082419", "#10b981", "#e2e8f0"], recommendedStyleId: "chrome", url: `${import.meta.env.BASE_URL}assets/aistudio/miguel-sousa-WxrdnNIJcoE-unsplash_003f01a8.jpg` },
+  { id: "sou-portrait", title: "Neon Hair Portrait", kind: "photo", author: "Sou Jest", width: 5504, height: 8256, palette: ["#18181b", "#f97316", "#facc15"], recommendedStyleId: "lego", url: `${import.meta.env.BASE_URL}assets/aistudio/sou-jest-bJUsUrrMqqQ-unsplash_ed85b726.jpg` },
 ];
 
 export const GENERATIVE_CATEGORIES = [
@@ -695,7 +698,7 @@ export const DEFAULT_FLOW_GRAPH: FlowGraphState = {
       y: 160,
       optionsOpen: true,
       sourceType: "Image",
-      sourceName: "bg-2.jpg",
+      sourceName: "Garage Audi R8",
       gradientColors: ["#183d41", "#e07d53"],
     },
     {

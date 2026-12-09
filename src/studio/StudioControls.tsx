@@ -38,7 +38,9 @@ export function SliderField({
         value={value}
         disabled={disabled}
         aria-label={label}
-        style={{ background: `linear-gradient(90deg, #f5f5f5 ${pct}%, #303033 ${pct}%)` }}
+        style={{
+          background: `linear-gradient(90deg, var(--am-range-fill, #c9a45c) ${pct}%, var(--am-range-track, #2c2924) ${pct}%)`,
+        }}
         onChange={(e) => onChange(Number(e.target.value))}
       />
     </div>

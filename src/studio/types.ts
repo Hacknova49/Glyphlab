@@ -396,14 +396,13 @@ export interface RecipePreset {
 export interface LibraryItem {
   id: string;
   title: string;
-  kind: "photo" | "render" | "video";
+  kind: "photo";
   author: string;
   width: number;
   height: number;
   palette: [string, string, string];
-  scene: "portrait" | "temple" | "neon" | "waves" | "botanical" | "cosmic" | "street" | "abstract" | "arch" | "sunset";
   recommendedStyleId: string;
-  url?: string;
+  url: string;
 }
 
 export type ExportFormat = "PNG" | "JPG" | "GIF" | "MP4" | "Text" | "HTML" | "SVG" | "JSON" | "Markdown";

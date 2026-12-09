@@ -71,214 +71,82 @@ const COLOR_PRESET_CSS: Record<string, string> = {
   Cyber: "hue-rotate(250deg) saturate(1.55) contrast(1.14)",
 };
 
-const sampleCache = new Map<string, HTMLCanvasElement>();
+const imageElementCache = new Map<string, HTMLImageElement>();
+const imageLoadCallbacks = new Map<string, Set<() => void>>();
 
-export function buildProceduralSource(item: LibraryItem): HTMLCanvasElement {
-  const cached = sampleCache.get(item.id);
-  if (cached) return cached;
-
+function getLoadingCanvas(item: LibraryItem): HTMLCanvasElement {
   const w = 640;
-  const h = Math.round((item.height / Math.max(1, item.width)) * w);
+  const h = Math.max(1, Math.round((item.height / Math.max(1, item.width)) * w));
   const c = document.createElement("canvas");
   c.width = w;
   c.height = h;
-  const ctx = c.getContext("2d")!;
-  const [c0, c1, c2] = item.palette;
-
-  if (item.scene === "portrait") {
-    const bg = ctx.createRadialGradient(w * 0.5, h * 0.35, 30, w * 0.5, h * 0.5, h * 0.75);
-    bg.addColorStop(0, "#3b2d54");
-    bg.addColorStop(0.5, "#191c2c");
-    bg.addColorStop(1, "#090b12");
-    ctx.fillStyle = bg;
+  const ctx = c.getContext("2d");
+  if (ctx) {
+    ctx.fillStyle = item.palette[0] ?? "#0a0a0a";
     ctx.fillRect(0, 0, w, h);
+  }
+  return c;
+}
 
-    // Dramatic rim lighting & stylized portrait silhouette + features
-    const halo = ctx.createRadialGradient(w * 0.52, h * 0.38, 10, w * 0.52, h * 0.38, w * 0.42);
-    halo.addColorStop(0, "rgba(75, 226, 213, 0.48)");
-    halo.addColorStop(0.5, "rgba(230, 92, 123, 0.25)");
-    halo.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = halo;
-    ctx.fillRect(0, 0, w, h);
-
-    // Shoulders
-    const coat = ctx.createLinearGradient(0, h * 0.6, w, h);
-    coat.addColorStop(0, "#1c2438");
-    coat.addColorStop(0.5, "#3e2648");
-    coat.addColorStop(1, "#111622");
-    ctx.fillStyle = coat;
-    ctx.beginPath();
-    ctx.moveTo(w * 0.1, h);
-    ctx.quadraticCurveTo(w * 0.2, h * 0.64, w * 0.5, h * 0.63);
-    ctx.quadraticCurveTo(w * 0.8, h * 0.64, w * 0.9, h);
-    ctx.closePath();
-    ctx.fill();
-
-    // Neck
-    ctx.fillStyle = "#c9857d";
-    ctx.fillRect(w * 0.43, h * 0.52, w * 0.14, h * 0.15);
-
-    // Head with split cyan/coral lighting
-    const face = ctx.createLinearGradient(w * 0.28, h * 0.22, w * 0.72, h * 0.56);
-    face.addColorStop(0, "#55efe0");
-    face.addColorStop(0.35, "#f1b5a2");
-    face.addColorStop(0.7, "#e6647d");
-    face.addColorStop(1, "#2a1930");
-    ctx.fillStyle = face;
-    ctx.beginPath();
-    ctx.ellipse(w * 0.5, h * 0.38, w * 0.18, h * 0.17, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Hair silhouette
-    ctx.fillStyle = "#11131e";
-    ctx.beginPath();
-    ctx.arc(w * 0.5, h * 0.33, w * 0.205, Math.PI * 0.95, Math.PI * 2.05);
-    ctx.quadraticCurveTo(w * 0.73, h * 0.46, w * 0.67, h * 0.52);
-    ctx.quadraticCurveTo(w * 0.62, h * 0.29, w * 0.5, h * 0.26);
-    ctx.quadraticCurveTo(w * 0.35, h * 0.29, w * 0.32, h * 0.51);
-    ctx.closePath();
-    ctx.fill();
-
-    // Eyes & highlight
-    ctx.fillStyle = "#12131c";
-    ctx.beginPath();
-    ctx.ellipse(w * 0.43, h * 0.38, 14, 7, 0, 0, Math.PI * 2);
-    ctx.ellipse(w * 0.57, h * 0.38, 14, 7, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = "#ffffff";
-    ctx.beginPath();
-    ctx.arc(w * 0.435, h * 0.378, 3, 0, Math.PI * 2);
-    ctx.arc(w * 0.575, h * 0.378, 3, 0, Math.PI * 2);
-    ctx.fill();
-    // Lips
-    ctx.fillStyle = "#c7395c";
-    ctx.beginPath();
-    ctx.ellipse(w * 0.5, h * 0.47, 22, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (item.scene === "neon") {
-    ctx.fillStyle = "#08090d";
-    ctx.fillRect(0, 0, w, h);
-    const centers = [
-      [0.5, 0.45],
-      [0.18, 0.14],
-      [0.85, 0.16],
-      [0.14, 0.84],
-      [0.86, 0.82],
-    ];
-    centers.forEach(([cx, cy], idx) => {
-      const x = cx * w;
-      const y = cy * h;
-      const rw = idx === 0 ? w * 0.28 : w * 0.2;
-      const rh = idx === 0 ? h * 0.15 : h * 0.11;
-      // Tentacles
-      for (let t = -3; t <= 3; t++) {
-        ctx.strokeStyle = t % 2 === 0 ? "#e624ff" : "#9b24ff";
-        ctx.lineWidth = 10;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(x + t * (rw * 0.24), y + rh * 0.7);
-        ctx.quadraticCurveTo(x + t * (rw * 0.36), y + rh * 1.4, x + t * (rw * 0.28), y + rh * 2.1);
-        ctx.stroke();
+export function loadLibrarySource(
+  item: LibraryItem,
+  onLoad?: () => void
+): HTMLImageElement | HTMLCanvasElement {
+  if (item.url) {
+    let img = imageElementCache.get(item.url);
+    if (!img) {
+      img = new Image();
+      img.crossOrigin = "anonymous";
+      const url = item.url;
+      img.onload = () => {
+        const cbs = imageLoadCallbacks.get(url);
+        if (cbs) {
+          cbs.forEach((cb) => cb());
+          cbs.clear();
+        }
+      };
+      img.src = url;
+      imageElementCache.set(url, img);
+    }
+    if (img.complete && img.naturalWidth > 0) {
+      return img;
+    }
+    if (onLoad) {
+      let cbs = imageLoadCallbacks.get(item.url);
+      if (!cbs) {
+        cbs = new Set();
+        imageLoadCallbacks.set(item.url, cbs);
       }
-      // Eye outer
-      ctx.fillStyle = "#7c1fff";
-      ctx.beginPath();
-      ctx.ellipse(x, y, rw, rh, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Sclera cyan
-      ctx.fillStyle = "#52f7ff";
-      ctx.beginPath();
-      ctx.ellipse(x, y, rw * 0.82, rh * 0.78, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Iris pink
-      ctx.fillStyle = "#ff2b6b";
-      ctx.beginPath();
-      ctx.arc(x, y, rh * 0.65, 0, Math.PI * 2);
-      ctx.fill();
-      // Pupil
-      ctx.fillStyle = "#0b0914";
-      ctx.beginPath();
-      ctx.ellipse(x, y, rh * 0.22, rh * 0.48, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#ffffff";
-      ctx.beginPath();
-      ctx.arc(x - rh * 0.14, y - rh * 0.16, rh * 0.12, 0, Math.PI * 2);
-      ctx.fill();
-    });
-  } else if (item.scene === "temple") {
-    const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, "#102833");
-    sky.addColorStop(0.55, "#74b6ba");
-    sky.addColorStop(1, "#e2a274");
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, w, h);
-    // Clouds
-    ctx.fillStyle = "rgba(255, 246, 232, 0.85)";
-    for (let i = 0; i < 8; i++) {
-      ctx.beginPath();
-      ctx.arc(w * (0.15 + i * 0.09), h * (0.28 + (i % 3) * 0.08), 54 - (i % 2) * 14, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Columns & ruins
-    ctx.fillStyle = "#2b3b44";
-    ctx.fillRect(w * 0.56, h * 0.22, w * 0.28, h * 0.08);
-    for (let col = 0; col < 4; col++) {
-      ctx.fillStyle = col % 2 === 0 ? "#d99d6e" : "#875c48";
-      ctx.fillRect(w * (0.58 + col * 0.065), h * 0.3, w * 0.04, h * 0.48);
-    }
-    ctx.fillStyle = "#182830";
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.72);
-    ctx.lineTo(w * 0.38, h * 0.58);
-    ctx.lineTo(w * 0.74, h * 0.68);
-    ctx.lineTo(w, h * 0.62);
-    ctx.lineTo(w, h);
-    ctx.lineTo(0, h);
-    ctx.closePath();
-    ctx.fill();
-    // Foliage accent
-    ctx.fillStyle = "#f28b79";
-    for (let i = 0; i < 12; i++) {
-      ctx.beginPath();
-      ctx.arc(w * (0.45 + (i % 4) * 0.06), h * (0.58 + Math.floor(i / 4) * 0.05), 24, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  } else {
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, c0);
-    grad.addColorStop(0.55, c1);
-    grad.addColorStop(1, c2);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    const orb = ctx.createRadialGradient(w * 0.64, h * 0.36, 12, w * 0.64, h * 0.36, w * 0.34);
-    orb.addColorStop(0, "#fff8e8");
-    orb.addColorStop(0.35, c2);
-    orb.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = orb;
-    ctx.fillRect(0, 0, w, h);
-
-    ctx.fillStyle = "rgba(8, 12, 18, 0.72)";
-    ctx.beginPath();
-    ctx.moveTo(0, h * 0.7);
-    ctx.quadraticCurveTo(w * 0.25, h * 0.45, w * 0.52, h * 0.66);
-    ctx.quadraticCurveTo(w * 0.78, h * 0.85, w, h * 0.54);
-    ctx.lineTo(w, h);
-    ctx.lineTo(0, h);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.strokeStyle = "rgba(255,255,255,0.22)";
-    ctx.lineWidth = 3;
-    for (let i = 0; i < 7; i++) {
-      ctx.beginPath();
-      ctx.arc(w * 0.35, h * 0.45, 36 + i * 28, 0, Math.PI * 1.4);
-      ctx.stroke();
+      cbs.add(onLoad);
     }
   }
+  return getLoadingCanvas(item);
+}
 
-  sampleCache.set(item.id, c);
-  return c;
+export function drawCoverImage(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement,
+  targetW: number,
+  targetH: number
+) {
+  const srcW = "videoWidth" in source ? source.videoWidth : "naturalWidth" in source ? source.naturalWidth : source.width;
+  const srcH = "videoHeight" in source ? source.videoHeight : "naturalHeight" in source ? source.naturalHeight : source.height;
+  const sw = Math.max(1, srcW);
+  const sh = Math.max(1, srcH);
+  const targetRatio = targetW / Math.max(1, targetH);
+  const srcRatio = sw / sh;
+  let sx = 0;
+  let sy = 0;
+  let cw = sw;
+  let ch = sh;
+  if (srcRatio > targetRatio) {
+    cw = sh * targetRatio;
+    sx = (sw - cw) / 2;
+  } else if (srcRatio < targetRatio) {
+    ch = sw / targetRatio;
+    sy = (sh - ch) / 2;
+  }
+  ctx.drawImage(source, sx, sy, cw, ch, 0, 0, targetW, targetH);
 }
 
 function clampByte(n: number): number {
@@ -1691,9 +1559,9 @@ function renderExtendedStyleEngine(
   }
 }
 
-export function renderStyleThumbnail(styleId: string): string {
-  const item = LIBRARY_ITEMS[0];
-  const src = buildProceduralSource(item);
+export function renderStyleThumbnail(styleId: string, onLoad?: () => void): string {
+  const item = LIBRARY_ITEMS[2] ?? LIBRARY_ITEMS[0];
+  const src = loadLibrarySource(item, onLoad);
   const c = document.createElement("canvas");
   c.width = 160;
   c.height = 120;
@@ -1800,7 +1668,9 @@ export function applySingleFlowEffect(
       ctx.filter = `grayscale(${Number(effect.params.amount ?? 100)}%)`;
       ctx.drawImage(snap, 0, 0);
     } else if (effect.effectId === "saturation") {
-      ctx.filter = `saturate(${Number(effect.params.saturation ?? 140)}%)`;
+      const sat = Number(effect.params.saturation ?? 140);
+      const vib = Number(effect.params.vibrance ?? 0);
+      ctx.filter = `saturate(${Math.max(0, sat + vib * 0.5)}%)`;
       ctx.drawImage(snap, 0, 0);
     } else if (effect.effectId === "colorAdjust") {
       const hue = Number(effect.params.hue ?? 0);
@@ -1824,9 +1694,84 @@ export function applySingleFlowEffect(
     snap.width = w;
     snap.height = h;
     snap.getContext("2d")!.drawImage(canvas, 0, 0);
-    const amt = Number(effect.params.amount ?? 35) * 0.22;
+    const rawAmt = Number(effect.params.amount ?? 35);
+    const amt = rawAmt * 0.22;
+
+    if (effect.effectId === "Directional") {
+      const angleRad = (Number(effect.params.angle ?? 0) * Math.PI) / 180;
+      const steps = 6;
+      const dist = Math.max(2, rawAmt * 0.28);
+      ctx.save();
+      ctx.clearRect(0, 0, w, h);
+      ctx.globalAlpha = 1 / steps;
+      for (let i = 0; i < steps; i++) {
+        const t = i / (steps - 1) - 0.5;
+        ctx.drawImage(snap, Math.cos(angleRad) * dist * t, Math.sin(angleRad) * dist * t);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (effect.effectId === "Zoom") {
+      const steps = 5;
+      const maxScale = 1 + (rawAmt / 100) * 0.24;
+      ctx.save();
+      ctx.globalAlpha = 0.3;
+      for (let i = 1; i <= steps; i++) {
+        const sc = 1 + ((maxScale - 1) * i) / steps;
+        const dw = w * sc;
+        const dh = h * sc;
+        ctx.drawImage(snap, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (effect.effectId === "Radial") {
+      ctx.save();
+      ctx.filter = `blur(${(amt * 1.1).toFixed(1)}px)`;
+      ctx.drawImage(snap, 0, 0);
+      ctx.filter = "none";
+      ctx.beginPath();
+      ctx.arc(w / 2, h / 2, Math.min(w, h) * 0.28, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.drawImage(snap, 0, 0);
+      ctx.restore();
+      return;
+    }
+
+    if (effect.effectId === "Glassy") {
+      const cell = Math.max(4, Math.round(4 + (rawAmt / 100) * 10));
+      ctx.save();
+      ctx.filter = `blur(${(amt * 0.55).toFixed(1)}px)`;
+      ctx.drawImage(snap, 0, 0);
+      ctx.filter = "none";
+      ctx.globalAlpha = 0.35;
+      for (let x = 0; x < w; x += cell) {
+        ctx.drawImage(snap, x, 0, cell, h, x + (x % (cell * 2) === 0 ? 2 : -2), 0, cell, h);
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (effect.effectId === "Perspective") {
+      ctx.save();
+      ctx.filter = `blur(${(amt * 1.15).toFixed(1)}px)`;
+      ctx.drawImage(snap, 0, 0);
+      ctx.filter = "none";
+      ctx.beginPath();
+      ctx.rect(0, h * 0.48, w, h * 0.52);
+      ctx.clip();
+      ctx.drawImage(snap, 0, 0);
+      ctx.restore();
+      return;
+    }
+
     ctx.save();
-    ctx.filter = `blur(${amt.toFixed(1)}px)`;
+    ctx.filter =
+      effect.effectId === "Lens"
+        ? `blur(${amt.toFixed(1)}px) contrast(1.08) saturate(1.12)`
+        : `blur(${amt.toFixed(1)}px)`;
     ctx.drawImage(snap, 0, 0);
     if (effect.effectId === "Tilt-Shift") {
       ctx.filter = "none";
@@ -1847,6 +1792,58 @@ export function applySingleFlowEffect(
     },
   };
   applyPostFXChain(ctx, canvas, cloned, timeMs, [pfxId]);
+}
+
+export function renderEffectThumbnail(
+  effectItem: { id: string; label: string; category: "Colour" | "Blur & Lens" | "Post FX"; defaults: Record<string, number | string | boolean> },
+  sampleItem: LibraryItem,
+  baseState: StudioState,
+  onLoad?: () => void
+): string {
+  const src = loadLibrarySource(sampleItem, onLoad);
+  const c = document.createElement("canvas");
+  c.width = 160;
+  c.height = 120;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  if (!ctx) return "";
+  drawCoverImage(ctx, src, 160, 120);
+
+  const previewParams: Record<string, number | string | boolean> = { ...effectItem.defaults };
+  if (effectItem.id === "saturation") previewParams.saturation = 200;
+  if (effectItem.id === "colorAdjust") {
+    previewParams.hue = 42;
+    previewParams.tintOpacity = 38;
+  }
+  if (effectItem.id === "levels") {
+    previewParams.blackPoint = 35;
+    previewParams.whitePoint = 210;
+  }
+  if (effectItem.id === "curves") {
+    previewParams.gamma = 1.45;
+    previewParams.gain = 1.2;
+  }
+  if (effectItem.id === "vignette") previewParams.amount = 78;
+  if (effectItem.id === "scanLines") {
+    previewParams.intensity = 65;
+    previewParams.spacing = 2;
+  }
+  if (effectItem.id === "glitch") previewParams.intensity = 42;
+  if (effectItem.id === "rgbSplit") previewParams.offset = 5;
+  if (effectItem.id === "pixelate") previewParams.size = 7;
+
+  applySingleFlowEffect(
+    c,
+    {
+      effectId: effectItem.id as FlowEffectNodeData["effectId"],
+      label: effectItem.label,
+      category: effectItem.category,
+      enabled: true,
+      params: previewParams,
+    },
+    baseState,
+    1200
+  );
+  return c.toDataURL("image/jpeg", 0.78);
 }
 
 export function exportStudioOutput(

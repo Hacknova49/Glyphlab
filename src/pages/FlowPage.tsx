@@ -42,17 +42,17 @@ const DEFAULT_NODES: FlowNode[] = [
 // ─── Shared style tokens ──────────────────────────────────────────────────────
 
 const T = {
-  bg:         "#0e0e0e",
-  bgPanel:    "#161616",
-  bgControl:  "#1e1e1e",
-  bgHover:    "#28282a",
-  border:     "rgba(255,255,255,0.07)",
-  borderSel:  "rgba(245,245,245,0.85)",
-  text:       "#f5f5f5",
-  textMuted:  "rgba(255,255,255,0.45)",
-  textDim:    "rgba(255,255,255,0.28)",
-  accent:     "#b8ff65",
-  blue:       "#38bdf8",
+  bg:         "#0b0a09",
+  bgPanel:    "#0f0e0c",
+  bgControl:  "#1a1816",
+  bgHover:    "#2a2723",
+  border:     "#1f1c19",
+  borderSel:  "#c9a45c",
+  text:       "#f2ede4",
+  textMuted:  "#a39b8c",
+  textDim:    "#787166",
+  accent:     "#c9a45c",
+  blue:       "#c9a45c",
 };
 
 const css = {
@@ -197,9 +197,9 @@ export default function FlowPage() {
   const [nodes,          setNodes]          = useState<FlowNode[]>(DEFAULT_NODES);
   const [selId,          setSelId]          = useState<string>("style");
   const [sourceMode,     setSourceMode]     = useState<"Image"|"Video"|"Gradient">("Image");
-  const [srcUrl,         setSrcUrl]         = useState("");
+  const [srcUrl,         setSrcUrl]         = useState(`${import.meta.env.BASE_URL}assets/aistudio/ville-kaisla-HNCSCpWrVJA-unsplash_fe71e6ef.jpg`);
   const [srcReady,       setSrcReady]       = useState(false);
-  const [fileName,       setFileName]       = useState("bg-2.jpg");
+  const [fileName,       setFileName]       = useState("Garage Audi R8");
   const [style,          setStyle]          = useState<StyleName>("ASCII");
   const [charSet,        setCharSet]        = useState<CharacterSetName>("Standard");
   const [fontSize,       setFontSize]       = useState(11);

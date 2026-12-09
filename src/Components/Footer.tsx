@@ -12,33 +12,22 @@ const Footer = ({ onOpenStudio }: FooterProps) => {
       style={{
         position: "relative",
         width: "100%",
-        height: "320px",
+        height: "280px",
         overflow: "hidden",
-        background: "#0d100d",
+        background: "#0f0e0c",
+        borderTop: "1px solid #1f1c19",
       }}
     >
       {/* ── Animated crowd canvas ── */}
       <Skiper39 />
 
-      {/* Top gradient — crowd fades up from dark */}
+      {/* Top gradient — blends top edge into page */}
       <div
         style={{
           position: "absolute",
           top: 0, left: 0, right: 0,
-          height: "35%",
-          background: "linear-gradient(to bottom, #030712 0%, transparent 100%)",
-          pointerEvents: "none",
-          zIndex: 1,
-        }}
-      />
-
-      {/* Bottom gradient — crowd fades into the page bottom */}
-      <div
-        style={{
-          position: "absolute",
-          bottom: 0, left: 0, right: 0,
-          height: "20%",
-          background: "linear-gradient(to top, #030712 0%, transparent 100%)",
+          height: "30%",
+          background: "linear-gradient(to bottom, #0b0a09 0%, transparent 100%)",
           pointerEvents: "none",
           zIndex: 1,
         }}
@@ -54,8 +43,7 @@ const Footer = ({ onOpenStudio }: FooterProps) => {
           alignItems: "center",
           justifyContent: "space-between",
           gap: "24px",
-          padding: "44px 6.5%",
-          borderBottom: "1px solid rgba(255,255,255,0.05)",
+          padding: "32px 6.5%",
         }}
       >
         <div>
@@ -70,10 +58,10 @@ const Footer = ({ onOpenStudio }: FooterProps) => {
               fontWeight: 500,
               lineHeight: 1.1,
               letterSpacing: "-1.7px",
-              color: "#edece7",
+              color: "#f2ede4",
             }}
           >
-            Go make a little <em style={{ color: "#38bdf8", fontStyle: "normal" }}>noise.</em>
+            Go make a little <em style={{ color: "#c9a45c", fontStyle: "normal" }}>noise.</em>
           </h2>
         </div>
 

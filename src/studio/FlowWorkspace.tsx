@@ -11,13 +11,17 @@ import { useNavigate } from "react-router-dom";
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Download,
   GripVertical,
+  Maximize2,
   Menu,
+  Minimize2,
   Plus,
   Redo2,
   Share2,
+  SlidersHorizontal,
   Undo2,
   Upload,
   ZoomIn,
@@ -29,18 +33,20 @@ import {
   CHARACTER_SET_GROUPS,
   DEFAULT_FLOW_GRAPH,
   DEFAULT_STUDIO_STATE,
+  FLOW_EFFECT_GROUPS,
   FLOW_OUTPUT_RATIOS,
-  getStyleById,
   LIBRARY_ITEMS,
   STYLES_CATALOG,
 } from "./catalog";
 import {
   applySingleFlowEffect,
-  buildProceduralSource,
+  drawCoverImage,
   encodeGif,
   exportStudioOutput,
   GIF_EXPORT_FPS,
+  loadLibrarySource,
   recordCanvasVideo,
+  renderEffectThumbnail,
   renderStudioCanvas,
 } from "./renderer";
 import { ColorPickerField, SelectField, SliderField, ToggleField, XYPadField } from "./StudioControls";
@@ -150,6 +156,13 @@ export function FlowWorkspace({
   const uploadedImgRef = useRef<HTMLImageElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [sourceVersion, setSourceVersion] = useState(0);
+  const [thumbVersion, setThumbVersion] = useState(0);
+  const handleSourceLoaded = useCallback(() => setSourceVersion((v) => v + 1), []);
+  const handleThumbLoaded = useCallback(() => setThumbVersion((v) => v + 1), []);
+  const [leftWidth, setLeftWidth] = useState(304);
+  const [leftExpanded, setLeftExpanded] = useState(false);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [mobileEffectsOpen, setMobileEffectsOpen] = useState(false);
   const [toast, setToast] = useState("");
 
   useEffect(() => {
@@ -157,6 +170,21 @@ export function FlowWorkspace({
     const t = window.setTimeout(() => setToast(""), 2600);
     return () => window.clearTimeout(t);
   }, [toast]);
+
+  // Live effect thumbnails rendered on real sample photos
+  const effectThumbs = useMemo(() => {
+    const map: Record<string, string> = {};
+    let idx = 0;
+    const photoOrder = [4, 2, 8, 7, 1, 5, 10, 6, 9, 11, 12, 0, 3];
+    FLOW_EFFECT_GROUPS.forEach((group) => {
+      group.items.forEach((item) => {
+        const sample = LIBRARY_ITEMS[photoOrder[idx % photoOrder.length]] ?? LIBRARY_ITEMS[0];
+        map[item.id] = renderEffectThumbnail(item, sample, studioState, handleThumbLoaded);
+        idx += 1;
+      });
+    });
+    return map;
+  }, [studioState, thumbVersion, handleThumbLoaded]);
 
   const getSourceImage = useCallback(
     (node?: FlowNode): HTMLCanvasElement | HTMLImageElement => {
@@ -176,9 +204,9 @@ export function FlowWorkspace({
       if (localUploadUrl && uploadedImgRef.current?.complete && uploadedImgRef.current.naturalWidth > 0) {
         return uploadedImgRef.current;
       }
-      return buildProceduralSource(localSourceItem);
+      return loadLibrarySource(localSourceItem, handleSourceLoaded);
     },
-    [localUploadUrl, localSourceItem]
+    [localUploadUrl, localSourceItem, handleSourceLoaded]
   );
 
   // Small source preview data URL for XY pads
@@ -187,7 +215,8 @@ export function FlowWorkspace({
     const c = document.createElement("canvas");
     c.width = 220;
     c.height = 150;
-    c.getContext("2d")?.drawImage(src, 0, 0, 220, 150);
+    const ctx = c.getContext("2d");
+    if (ctx) drawCoverImage(ctx, src, 220, 150);
     return c.toDataURL("image/jpeg", 0.7);
   }, [getSourceImage, sourceVersion]);
 
@@ -244,7 +273,7 @@ export function FlowWorkspace({
       workCanvas.width = outW;
       workCanvas.height = outH;
       const ctx = workCanvas.getContext("2d", { willReadFrequently: true })!;
-      ctx.drawImage(rawSrc, 0, 0, outW, outH);
+      drawCoverImage(ctx, rawSrc, outW, outH);
 
       let currentInput: HTMLCanvasElement | HTMLImageElement = workCanvas;
 
@@ -291,7 +320,8 @@ export function FlowWorkspace({
         if (el) {
           el.width = 280;
           el.height = 240;
-          el.getContext("2d")?.drawImage(getSourceImage(n), 0, 0, 280, 240);
+          const ctx = el.getContext("2d");
+          if (ctx) drawCoverImage(ctx, getSourceImage(n), 280, 240);
         }
       } else if (n.kind === "output") {
         const el = outputCanvasRefs.current[n.id];
@@ -407,6 +437,43 @@ export function FlowWorkspace({
     }
   };
 
+  const getVisibleSpawnPos = useCallback(() => {
+    const stage = stageRef.current;
+    const s = zoom / 100;
+    const stagger = (graph.nodes.length % 5) * 28;
+    if (!stage) return { x: 420 + stagger, y: 380 + stagger };
+    const rect = stage.getBoundingClientRect();
+    return {
+      x: Math.round((rect.width * 0.45 - pan.x) / s - NODE_WIDTH / 2 + stagger),
+      y: Math.round((rect.height * 0.45 - pan.y) / s - 90 + stagger),
+    };
+  }, [zoom, pan, graph.nodes.length]);
+
+  const addEffectNode = useCallback(
+    (fx: { id: string; label: string; category: "Colour" | "Blur & Lens" | "Post FX"; defaults: Record<string, number | string | boolean> }) => {
+      const pos = getVisibleSpawnPos();
+      const newNode: FlowNode = {
+        id: `fx-${Date.now()}`,
+        kind: "effect",
+        x: pos.x,
+        y: pos.y,
+        optionsOpen: true,
+        effect: {
+          effectId: fx.id as PostFXId,
+          label: fx.label,
+          category: fx.category,
+          enabled: true,
+          params: { ...fx.defaults },
+        },
+      };
+      pushGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
+      setSelectedNodeId(newNode.id);
+      setMobileEffectsOpen(false);
+      setToast(`Added ${fx.label} node — wire its ports to apply`);
+    },
+    [getVisibleSpawnPos, pushGraph]
+  );
+
   // Spawn Style node via Add node button
   const handleAddNode = () => {
     const newNode: FlowNode = {
@@ -509,6 +576,108 @@ export function FlowWorkspace({
       </header>
 
       <div className="am-workspace">
+        {/* FLOW LEFT EFFECTS PANEL */}
+        {leftCollapsed ? (
+          <div className="am-rail-collapsed-bar">
+            <button
+              type="button"
+              className="am-icon-btn"
+              title="Show Effects panel"
+              aria-label="Show Effects panel"
+              onClick={() => setLeftCollapsed(false)}
+            >
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        ) : (
+          <aside
+            className={`am-left-rail fl-effects-rail ${leftExpanded ? "is-expanded" : ""} ${mobileEffectsOpen ? "is-mobile-open" : ""}`}
+            style={leftExpanded ? undefined : { width: leftWidth }}
+            aria-label="Effects panel"
+          >
+            <div
+              className="am-rail-resizer"
+              onPointerDown={(e) => {
+                if (leftExpanded) return;
+                const startX = e.clientX;
+                const startW = leftWidth;
+                const onMove = (ev: PointerEvent) => {
+                  setLeftWidth(Math.max(240, Math.min(440, startW + (ev.clientX - startX))));
+                };
+                const onUp = () => {
+                  window.removeEventListener("pointermove", onMove);
+                  window.removeEventListener("pointerup", onUp);
+                };
+                window.addEventListener("pointermove", onMove);
+                window.addEventListener("pointerup", onUp);
+              }}
+            />
+
+            <div className="am-rail-header">
+              <span className="am-rail-title">Effects</span>
+              <div className="am-rail-actions">
+                <button
+                  type="button"
+                  className="am-icon-btn"
+                  title={leftExpanded ? "Restore panel width" : "Expand panel width"}
+                  aria-label={leftExpanded ? "Restore panel width" : "Expand panel width"}
+                  onClick={() => setLeftExpanded((ex) => !ex)}
+                >
+                  {leftExpanded ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                </button>
+                <button
+                  type="button"
+                  className="am-icon-btn"
+                  title="Collapse Effects panel"
+                  aria-label="Collapse Effects panel"
+                  onClick={() => {
+                    if (mobileEffectsOpen) setMobileEffectsOpen(false);
+                    else setLeftCollapsed(true);
+                  }}
+                >
+                  <ChevronLeft size={14} />
+                </button>
+              </div>
+            </div>
+
+            <div className="am-rail-scroll">
+              {FLOW_EFFECT_GROUPS.map((group) => (
+                <section key={group.group} className="am-cat-block">
+                  <h3 className="am-cat-heading">{group.group.toUpperCase()}</h3>
+                  <div className="am-style-grid">
+                    {group.items.map((fx) => (
+                      <div key={fx.id} className="am-style-card">
+                        <button
+                          type="button"
+                          className="am-style-card-btn fl-effect-card-btn"
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.setData("application/x-am-effect", JSON.stringify(fx));
+                            e.dataTransfer.effectAllowed = "copy";
+                          }}
+                          onClick={() => addEffectNode(fx)}
+                        >
+                          <div className="am-style-thumb-wrap">
+                            <img
+                              src={effectThumbs[fx.id]}
+                              alt={fx.label}
+                              className="am-style-thumb"
+                              loading="lazy"
+                            />
+                          </div>
+                          <span className="am-style-name">{fx.label}</span>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </div>
+
+            <div className="fl-rail-footer">Drag onto canvas or click to add a node</div>
+          </aside>
+        )}
+
         {/* DOT-GRID NODE STAGE */}
         <main
           ref={stageRef}
@@ -672,7 +841,7 @@ export function FlowWorkspace({
                       <option value="source">SOURCE</option>
                       <option value="style">STYLE</option>
                       <option value="output">OUTPUT</option>
-                      {node.kind === "effect" && <option value="effect">STYLE</option>}
+                      {node.kind === "effect" && <option value="effect">EFFECT</option>}
                     </select>
 
                     {node.kind === "source" && (
@@ -786,7 +955,7 @@ export function FlowWorkspace({
                             onClick={() => setSourcePickerNodeId((c) => (c === node.id ? null : node.id))}
                           >
                             <img src={sourceThumbUrl} alt="" />
-                            <span>{node.sourceName ?? "bg-2.jpg"}</span>
+                            <span>{node.sourceName ?? LIBRARY_ITEMS[0].title}</span>
                             <ChevronRight size={12} />
                           </button>
                           {sourcePickerNodeId === node.id && (
@@ -794,7 +963,7 @@ export function FlowWorkspace({
                               <button type="button" className="am-secondary-btn full" onClick={() => fileInputRef.current?.click()}>
                                 <Upload size={12} /> Upload Image
                               </button>
-                              {LIBRARY_ITEMS.slice(0, 4).map((it) => (
+                              {LIBRARY_ITEMS.map((it) => (
                                 <button
                                   key={it.id}
                                   type="button"
@@ -982,13 +1151,43 @@ export function FlowWorkspace({
                             {Object.entries(fx.params).map(([k, v]) => {
                               if (k === "positionX" || k === "positionY" || k === "centerX" || k === "centerY") return null;
                               if (typeof v === "number") {
+                                const isFraction = k === "midtone" || k === "gamma" || k === "gain";
+                                const min =
+                                  k === "vibrance"
+                                    ? -100
+                                    : k === "hue"
+                                      ? -180
+                                      : k === "lift"
+                                        ? -40
+                                        : isFraction
+                                          ? 0.4
+                                          : k === "whitePoint"
+                                            ? 130
+                                            : 0;
+                                const max =
+                                  k === "saturation"
+                                    ? 200
+                                    : k === "hue"
+                                      ? 180
+                                      : k === "angle"
+                                        ? 360
+                                        : isFraction
+                                          ? 2.2
+                                          : k === "offset"
+                                            ? 25
+                                            : k === "blackPoint"
+                                              ? 120
+                                              : k === "whitePoint"
+                                                ? 255
+                                                : 100;
                                 return (
                                   <SliderField
                                     key={k}
                                     label={k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase())}
                                     value={v}
-                                    min={0}
-                                    max={k === "offset" ? 25 : k === "whitePoint" ? 255 : 100}
+                                    min={min}
+                                    max={max}
+                                    step={isFraction ? 0.05 : 1}
                                     onChange={(nv) => setParam(k, nv)}
                                   />
                                 );
@@ -1002,7 +1201,13 @@ export function FlowWorkspace({
                                     key={k}
                                     label={k.replace(/^./, (c) => c.toUpperCase())}
                                     value={v}
-                                    options={k === "shape" ? ["Round", "Rectangular"] : ["Dots", "Squares", "Lines"]}
+                                    options={
+                                      k === "shape"
+                                        ? ["Round", "Rectangular"]
+                                        : k === "colour"
+                                          ? ["From image", "Black", "White"]
+                                          : ["Dots", "Squares", "Lines"]
+                                    }
                                     onChange={(nv) => setParam(k, nv)}
                                   />
                                 );
@@ -1256,6 +1461,37 @@ export function FlowWorkspace({
               )}
             </div>
           </nav>
+
+          {/* MOBILE FLOW ACTION BAR */}
+          <div className="am-mobile-bar fl-mobile-bar">
+            <div className="am-mobile-actions">
+              <button type="button" onClick={() => setMobileEffectsOpen((o) => !o)}>
+                <SlidersHorizontal size={13} />
+                <span>Effects</span>
+              </button>
+              <button type="button" onClick={handleAddNode}>
+                <Plus size={13} />
+                <span>Add node</span>
+              </button>
+              <button type="button" onClick={handleFitContent}>
+                <span>Fit</span>
+              </button>
+              <button
+                type="button"
+                className="exp"
+                onClick={() => {
+                  const outNode = primaryOutputNode;
+                  if (!outNode) return;
+                  const fullCanvas = evaluateNodeChain(outNode.id, outNode.outputWidth ?? 1000, outNode.outputHeight ?? 1000);
+                  exportStudioOutput(fullCanvas, "PNG", 2, studioState, "glyphlab-flow");
+                  setToast("Exported Flow PNG (2×)");
+                }}
+              >
+                <Download size={13} />
+                <span>Export</span>
+              </button>
+            </div>
+          </div>
         </main>
       </div>
 

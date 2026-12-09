@@ -30,6 +30,7 @@ import {
   Menu,
   Minimize2,
   Paintbrush,
+  Pencil,
   Play,
   Plus,
   Redo2,
@@ -58,7 +59,6 @@ import {
   COLOR_PRESET_PILLS,
   createTextLayer,
   decodeShareState,
-  DEFAULT_RECIPES,
   DEFAULT_STUDIO_STATE,
   DITHER_ALGORITHMS,
   DITHER_PALETTES,
@@ -76,10 +76,11 @@ import {
   VISUALIZE_MOCKUPS,
 } from "./catalog";
 import {
-  buildProceduralSource,
+  drawCoverImage,
   encodeGif,
   exportStudioOutput,
   GIF_EXPORT_FPS,
+  loadLibrarySource,
   prepareCroppedColorSource,
   recordCanvasVideo,
   renderStudioCanvas,
@@ -100,7 +101,6 @@ import type {
   ExportDuration,
   ExportFormat,
   ExportScale,
-  ExportDuration,
   LeftExploreTab,
   LeftRailMode,
   LibraryItem,
@@ -109,13 +109,20 @@ import type {
   PostFXId,
   PostFXParams,
   PropertyTab,
-  RecipePreset,
   StudioState,
   WorkspaceMode,
 } from "./types";
 import { FlowWorkspace } from "./FlowWorkspace";
 
 const SUBJECT_NAMES = ["Jules", "Marcus", "Noah", "Yuki"] as const;
+
+interface StudioVariant {
+  id: string;
+  label: string;
+  styleName: string;
+  state: StudioState;
+  thumb: string;
+}
 
 export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: WorkspaceMode }) {
   const location = useLocation();
@@ -181,6 +188,9 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
   const [uploadedIsVideo, setUploadedIsVideo] = useState(false);
   const [sourceVersion, setSourceVersion] = useState(0);
+  const [thumbVersion, setThumbVersion] = useState(0);
+  const handleSourceLoaded = useCallback(() => setSourceVersion((v) => v + 1), []);
+  const handleThumbLoaded = useCallback(() => setThumbVersion((v) => v + 1), []);
   const uploadedImgRef = useRef<HTMLImageElement>(null);
   const uploadedVideoRef = useRef<HTMLVideoElement>(null);
 
@@ -208,6 +218,12 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const [styleSearch, setStyleSearch] = useState("");
   const [mobileCategory, setMobileCategory] = useState("All");
   const [activePropertyTab, setActivePropertyTab] = useState<PropertyTab>("Engine");
+  const [variants, setVariants] = useState<StudioVariant[]>([]);
+  const [variantsPanelOpen, setVariantsPanelOpen] = useState(false);
+  const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
+  const [variantNameInput, setVariantNameInput] = useState("");
+  const [editingVariantId, setEditingVariantId] = useState<string | null>(null);
+  const [editingVariantLabel, setEditingVariantLabel] = useState("");
   const [openPostFXPopover, setOpenPostFXPopover] = useState<PostFXId | null>(null);
   const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
   const [depthNoticeDismissed, setDepthNoticeDismissed] = useState(false);
@@ -228,7 +244,6 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const [cropModalOpen, setCropModalOpen] = useState(false);
   const [tempCrop, setTempCrop] = useState(state.crop);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [libraryFilter, setLibraryFilter] = useState<"All" | "Photos" | "Renders" | "Videos" | "Recipes">("All");
   const [visualizeOpen, setVisualizeOpen] = useState(false);
   const [visualizeCategory, setVisualizeCategory] = useState<string>("All");
   const [selectedMockupId, setSelectedMockupId] = useState(VISUALIZE_MOCKUPS[0].id);
@@ -242,17 +257,10 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const [infoModal, setInfoModal] = useState<{ title: string; body: string } | null>(null);
   const [mobileSheetOpen, setMobileSheetOpen] = useState(false);
 
-  // Favorites & User Recipes
+  // Favorites
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
       return JSON.parse(localStorage.getItem("am_favorites") || "[]");
-    } catch {
-      return [];
-    }
-  });
-  const [userRecipes, setUserRecipes] = useState<RecipePreset[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem("am_recipes") || "[]");
     } catch {
       return [];
     }
@@ -277,10 +285,10 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const styleThumbs = useMemo(() => {
     const map: Record<string, string> = {};
     STYLES_CATALOG.forEach((s) => {
-      map[s.id] = renderStyleThumbnail(s.id);
+      map[s.id] = renderStyleThumbnail(s.id, handleThumbLoaded);
     });
     return map;
-  }, []);
+  }, [thumbVersion, handleThumbLoaded]);
 
   // Active source element
   const getActiveSource = useCallback((): HTMLImageElement | HTMLVideoElement | HTMLCanvasElement => {
@@ -292,8 +300,8 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         return uploadedImgRef.current;
       }
     }
-    return buildProceduralSource(activeLibraryItem);
-  }, [uploadedUrl, uploadedIsVideo, activeLibraryItem]);
+    return loadLibrarySource(activeLibraryItem, handleSourceLoaded);
+  }, [uploadedUrl, uploadedIsVideo, activeLibraryItem, handleSourceLoaded]);
 
   // Small preview data URL for XY pads
   const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string>("");
@@ -302,9 +310,81 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     const c = document.createElement("canvas");
     c.width = 220;
     c.height = 160;
-    c.getContext("2d")?.drawImage(src, 0, 0, 220, 160);
+    const ctx = c.getContext("2d");
+    if (ctx) drawCoverImage(ctx, src, 220, 160);
     setSourcePreviewUrl(c.toDataURL("image/jpeg", 0.7));
   }, [getActiveSource, sourceVersion]);
+
+  // Snapshot live 16:10 thumbnail for a user-created variant
+  const captureVariantThumb = useCallback(
+    (targetState: StudioState): string => {
+      const src = getActiveSource();
+      const c = document.createElement("canvas");
+      c.width = 224;
+      c.height = 140;
+      renderStudioCanvas(
+        c,
+        src,
+        {
+          ...targetState,
+          animationEnabled: false,
+          depthEnabled: false,
+        },
+        0
+      );
+      return c.toDataURL("image/jpeg", 0.84);
+    },
+    [getActiveSource]
+  );
+
+  const createVariant = (customLabel?: string) => {
+    const label = (customLabel ?? variantNameInput).trim() || `Variant ${String(variants.length + 1).padStart(2, "0")}`;
+    const snapshot: StudioState = JSON.parse(JSON.stringify(state));
+    const newVariant: StudioVariant = {
+      id: `var-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      styleName: getStyleById(state.styleId).name,
+      state: snapshot,
+      thumb: captureVariantThumb(snapshot),
+    };
+    setVariants((prev) => [...prev, newVariant]);
+    setActiveVariantId(newVariant.id);
+    setVariantNameInput("");
+    setVariantsPanelOpen(true);
+    setToast(`Created "${label}"`);
+  };
+
+  const applyVariant = (variant: StudioVariant) => {
+    setActiveVariantId(variant.id);
+    const cloned: StudioState = JSON.parse(JSON.stringify(variant.state));
+    commitState(() => cloned, true);
+  };
+
+  const updateVariantFromCurrent = (id: string) => {
+    const snapshot: StudioState = JSON.parse(JSON.stringify(state));
+    const thumb = captureVariantThumb(snapshot);
+    const styleName = getStyleById(state.styleId).name;
+    setVariants((prev) =>
+      prev.map((v) => (v.id === id ? { ...v, state: snapshot, styleName, thumb } : v))
+    );
+    setActiveVariantId(id);
+    setToast("Updated variant with current look");
+  };
+
+  const commitRenameVariant = (id: string) => {
+    const trimmed = editingVariantLabel.trim();
+    if (trimmed) {
+      setVariants((prev) => prev.map((v) => (v.id === id ? { ...v, label: trimmed } : v)));
+    }
+    setEditingVariantId(null);
+    setEditingVariantLabel("");
+  };
+
+  const deleteVariant = (id: string) => {
+    setVariants((prev) => prev.filter((v) => v.id !== id));
+    if (activeVariantId === id) setActiveVariantId(null);
+    if (editingVariantId === id) setEditingVariantId(null);
+  };
 
   // Main render loop
   useEffect(() => {
@@ -424,54 +504,6 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
       localStorage.setItem("am_favorites", JSON.stringify(next));
       return next;
     });
-  };
-
-  const applyRecipe = (recipe: RecipePreset) => {
-    commitState(
-      (prev) => ({
-        ...applyStyleDefaults(prev, recipe.styleId),
-        ...recipe.patch,
-        postFXEnabled: {
-          ...DEFAULT_STUDIO_STATE.postFXEnabled,
-          ...(recipe.postFX ?? {}),
-        },
-      }),
-      true
-    );
-    setToast(`Applied recipe "${recipe.name}"`);
-  };
-
-  const saveCurrentAsRecipe = () => {
-    const name = window.prompt("Recipe name:", `${activeStyle.name} Look`);
-    if (!name?.trim()) return;
-    const newRecipe: RecipePreset = {
-      id: `user-${Date.now()}`,
-      name: name.trim(),
-      styleId: state.styleId,
-      note: `${activeStyle.name} · custom recipe`,
-      accent: "#38bdf8",
-      isUser: true,
-      patch: {
-        backdropMode: state.backdropMode,
-        backdropSoftness: state.backdropSoftness,
-        fontSize: state.fontSize,
-        characterSetName: state.characterSetName,
-        customChars: state.customChars,
-        blendMode: state.blendMode,
-        contrast: state.contrast,
-        brightness: state.brightness,
-        colorPreset: state.colorPreset,
-        tint: state.tint,
-        tintOpacity: state.tintOpacity,
-        saturation: state.saturation,
-        gradientMap: state.gradientMap,
-      },
-      postFX: { ...state.postFXEnabled },
-    };
-    const next = [newRecipe, ...userRecipes];
-    setUserRecipes(next);
-    localStorage.setItem("am_recipes", JSON.stringify(next));
-    setToast(`Saved recipe "${newRecipe.name}"`);
   };
 
   // Bottom bar actions: Inspire, Restyle, Shuffle
@@ -759,6 +791,21 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     else navigate("/app", { replace: true });
   };
 
+  // Reactive tonal curve path points driven by brightness/contrast/coverage
+  const toneCurvePaths = useMemo(() => {
+    const bShift = (state.brightness / 100) * 14;
+    const cLift = (state.contrast / 100) * 12;
+    const covScale = 0.55 + (state.coverage / 100) * 0.45;
+    const yMid1 = Math.max(8, Math.min(54, 28 - bShift - cLift * 0.5)) * covScale + (1 - covScale) * 44;
+    const yPeak1 = Math.max(6, Math.min(48, 16 - bShift * 0.8 - cLift * 0.6));
+    const yMid2 = Math.max(10, Math.min(56, 36 - bShift * 0.5 + cLift * 0.4));
+    const yPeak2 = Math.max(8, Math.min(50, 20 - bShift * 0.6 - cLift * 0.3));
+    const primary = `M 0 58 C 28 ${yMid1 + 12}, 52 ${yMid1}, 84 ${yPeak1 + 4} C 118 ${yPeak1}, 148 ${yMid1 + 6}, 182 ${yPeak1 + 10} C 214 ${yMid1 + 14}, 238 ${yMid1 + 18}, 256 48 L 256 64 L 0 64 Z`;
+    const secondary = `M 0 60 C 34 ${yMid2 + 10}, 70 ${yMid2}, 106 ${yPeak2 + 6} C 142 ${yPeak2}, 172 ${yMid2 + 4}, 208 ${yPeak2 + 12} C 232 ${yMid2 + 16}, 246 ${yMid2 + 18}, 256 52 L 256 64 L 0 64 Z`;
+    const stroke = `M 0 58 C 28 ${yMid1 + 12}, 52 ${yMid1}, 84 ${yPeak1 + 4} C 118 ${yPeak1}, 148 ${yMid1 + 6}, 182 ${yPeak1 + 10} C 214 ${yMid1 + 14}, 238 ${yMid1 + 18}, 256 48`;
+    return { primary, secondary, stroke };
+  }, [state.brightness, state.contrast, state.coverage]);
+
   if (workspaceMode === "flow") {
     return (
       <FlowWorkspace
@@ -774,8 +821,16 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const canvasW = mainCanvasRef.current?.width ?? 960;
   const canvasH = mainCanvasRef.current?.height ?? 640;
 
+  const activeStyleMeta = activeStyle.name.toUpperCase();
+  const activeVariant = variants.find((v) => v.id === activeVariantId) ?? null;
+  const activeRightMeta = activeVariant
+    ? `VARIANT: ${activeVariant.label.toUpperCase()}`
+    : uploadedUrl
+      ? "CUSTOM MEDIA"
+      : activeLibraryItem.title.toUpperCase();
+
   return (
-    <div className="am-app">
+    <div className="am-app am-studio-shell">
       {/* Hidden media loaders */}
       <input ref={fileInputRef} type="file" accept="image/*,video/*" className="am-sr-hidden" onChange={handleFileInput} />
       {uploadedUrl && !uploadedIsVideo && (
@@ -835,7 +890,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
               <ZoomOut size={14} />
             </button>
             <button type="button" className="am-nav-zoom-readout" title="Reset zoom" onClick={() => setZoom(100)}>
-              {zoom} %
+              {zoom === 100 ? "FIT 100%" : `${zoom}%`}
             </button>
             <button type="button" className="am-nav-btn" aria-label="Zoom in" title="Zoom in" onClick={() => setZoom((z) => Math.min(300, z + 25))}>
               <ZoomIn size={14} />
@@ -865,12 +920,6 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             >
               <Columns2 size={14} />
             </button>
-            <button type="button" className="am-nav-btn" aria-label="Add text" title="Add text" onClick={handleAddText}>
-              <Type size={14} />
-            </button>
-          </div>
-          <span className="am-nav-sep" />
-          <div className="am-tool-group">
             <button
               type="button"
               className="am-nav-btn"
@@ -891,37 +940,327 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             >
               <Redo2 size={14} />
             </button>
+            <button type="button" className="am-nav-btn" aria-label="Add text" title="Add text" onClick={handleAddText}>
+              <Type size={14} />
+            </button>
           </div>
           <span className="am-nav-sep" />
-          <button
-            type="button"
-            className="am-nav-btn"
-            aria-label="Recipes"
-            title="Recipes"
-            onClick={() => {
-              setLeftCollapsed(false);
-              setLeftRailMode("Realtime");
-              setLeftExploreTab("Recipes");
-            }}
-          >
-            <Bookmark size={14} />
-          </button>
+          <div className="am-tool-group">
+            <button
+              type="button"
+              className={`am-nav-variant-btn ${variantsPanelOpen ? "active" : ""}`}
+              aria-pressed={variantsPanelOpen}
+              title={variantsPanelOpen ? "Hide variants panel" : "Create & manage variants"}
+              onClick={() => setVariantsPanelOpen((open) => !open)}
+            >
+              <Layers size={13} />
+              <span>Variants</span>
+              {variants.length > 0 && <span className="am-nav-variant-count">{variants.length}</span>}
+            </button>
+          </div>
         </div>
 
         <div className="am-nav-right">
-          <button type="button" className="am-cta-btn" onClick={handleShareUrl} title="Copy shareable state URL">
-            <Share2 size={13} />
-            <span>Share</span>
+          <button type="button" className="am-studio-share-btn" onClick={handleShareUrl} title="Copy shareable state URL">
+            Share
           </button>
 
+          <div className="am-export-anchor">
+            <button type="button" className="am-studio-export-btn" onClick={() => setExportOpen((o) => !o)}>
+              Export
+            </button>
+            {exportOpen && (
+              <div className="export-pop" role="dialog" aria-label="Export options">
+                <div className="export-pop-section">
+                  <span className="export-pop-label">FORMAT</span>
+                  <div className="am-export-grid-4">
+                    {(["PNG", "JPG", "GIF", "MP4"] as ExportFormat[]).map((fmt) => (
+                      <button
+                        key={fmt}
+                        type="button"
+                        className={`am-exp-opt ${exportFormat === fmt ? "active" : ""}`}
+                        onClick={() => setExportFormat(fmt)}
+                      >
+                        {fmt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="export-pop-section">
+                  <span className="export-pop-label">AS CODE</span>
+                  <div className="am-export-grid-3">
+                    {(["Text", "HTML", "SVG", "JSON", "Markdown"] as ExportFormat[]).map((fmt) => (
+                      <button
+                        key={fmt}
+                        type="button"
+                        className={`am-exp-opt ${exportFormat === fmt ? "active" : ""}`}
+                        onClick={() => setExportFormat(fmt)}
+                      >
+                        {fmt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                {(exportFormat === "PNG" || exportFormat === "JPG" || exportFormat === "GIF" || exportFormat === "MP4") && (
+                  <div className="export-pop-section">
+                    <div className="am-slider-head">
+                      <span className="export-pop-label">RESOLUTION</span>
+                      <span className="am-readout">{canvasW * exportScale} × {canvasH * exportScale} px</span>
+                    </div>
+                    <div className="am-export-grid-4">
+                      {([1, 2, 3, 4] as ExportScale[]).map((sc) => (
+                        <button
+                          key={sc}
+                          type="button"
+                          className={`am-exp-opt ${exportScale === sc ? "active" : ""}`}
+                          onClick={() => setExportScale(sc)}
+                        >
+                          {sc}×
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {(exportFormat === "GIF" || exportFormat === "MP4") && (
+                  <div className="export-pop-section">
+                    <span className="export-pop-label">DURATION</span>
+                    <div className="am-export-grid-3">
+                      {([2, 4, 6] as ExportDuration[]).map((dur) => (
+                        <button
+                          key={dur}
+                          type="button"
+                          className={`am-exp-opt ${exportDuration === dur ? "active" : ""}`}
+                          onClick={() => setExportDuration(dur)}
+                        >
+                          {dur}s
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                <button
+                  type="button"
+                  className="am-export-cta"
+                  disabled={exportBusy}
+                  onClick={async () => {
+                    if (!mainCanvasRef.current) return;
+
+                    if (exportFormat === "GIF" || exportFormat === "MP4") {
+                      setExportBusy(true);
+                      try {
+                        if (exportFormat === "GIF") {
+                          const fps = GIF_EXPORT_FPS;
+                          const frameCount = exportDuration * fps;
+                          const baseName = `glyphlab-${state.styleId}`;
+                          await encodeGif(
+                            frameCount,
+                            1000 / fps,
+                            canvasW * exportScale,
+                            canvasH * exportScale,
+                            async () => {
+                              const tempCanvas = document.createElement("canvas");
+                              tempCanvas.width = canvasW * exportScale;
+                              tempCanvas.height = canvasH * exportScale;
+                              const ctx = tempCanvas.getContext("2d")!;
+                              ctx.imageSmoothingEnabled = true;
+                              ctx.drawImage(mainCanvasRef.current!, 0, 0, tempCanvas.width, tempCanvas.height);
+                              return ctx.getImageData(0, 0, tempCanvas.width, tempCanvas.height).data;
+                            },
+                            `${baseName}.gif`
+                          );
+                          setToast(`Exported GIF (${exportDuration}s)`);
+                        } else if (exportFormat === "MP4") {
+                          const baseName = `glyphlab-${state.styleId}`;
+                          await recordCanvasVideo(mainCanvasRef.current, exportDuration * 1000, baseName);
+                          setToast(`Exported MP4 (${exportDuration}s)`);
+                        }
+                      } catch (err) {
+                        console.error("Export failed:", err);
+                        setToast("Export failed");
+                      }
+                      setExportBusy(false);
+                      setExportOpen(false);
+                    } else {
+                      exportStudioOutput(mainCanvasRef.current, exportFormat, exportScale, state);
+                      setToast(`Exported ${exportFormat} (${exportScale}×)`);
+                      setExportOpen(false);
+                    }
+                  }}
+                >
+                  <Download size={14} /> {exportBusy ? "Exporting..." : `Export ${exportFormat}`}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
 
       {/* MAIN WORKSPACE */}
       <div className="am-workspace">
+        {/* FAR-LEFT VERTICAL ICON RAIL */}
+        <aside className="am-studio-icon-rail" role="tablist" aria-label="Property categories">
+          {propertyTabs.map((tab) => {
+            const Icon = tab.icon;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activePropertyTab === tab.id}
+                aria-label={tab.label}
+                title={tab.label}
+                className={`am-studio-rail-btn ${activePropertyTab === tab.id ? "active" : ""}`}
+                onClick={() => {
+                  setActivePropertyTab(tab.id);
+                  if (tab.id !== "PostFX") setOpenPostFXPopover(null);
+                  if (rightCollapsed) setRightCollapsed(false);
+                }}
+              >
+                <Icon size={16} />
+              </button>
+            );
+          })}
+        </aside>
+
+        {/* LEFT VARIANTS COLUMN (shown only when user opens/creates variants) */}
+        {variantsPanelOpen && (
+          <aside className="am-variants-col" aria-label="Variants">
+            <div className="am-variants-head">
+              <div className="am-variants-head-left">
+                <span className="am-variants-title">Variants</span>
+                <span className="am-variants-count">{String(variants.length).padStart(2, "0")}</span>
+              </div>
+              <button
+                type="button"
+                className="am-variants-close"
+                aria-label="Close variants panel"
+                onClick={() => setVariantsPanelOpen(false)}
+              >
+                <X size={13} />
+              </button>
+            </div>
+
+            <form
+              className="am-variant-creator"
+              onSubmit={(e) => {
+                e.preventDefault();
+                createVariant();
+              }}
+            >
+              <input
+                type="text"
+                className="am-variant-input"
+                placeholder={`Variant ${String(variants.length + 1).padStart(2, "0")}`}
+                value={variantNameInput}
+                onChange={(e) => setVariantNameInput(e.target.value)}
+                aria-label="New variant name"
+              />
+              <button type="submit" className="am-variant-create-btn" title="Snapshot current look as variant">
+                <Plus size={13} />
+                <span>Create</span>
+              </button>
+            </form>
+
+            {variants.length === 0 ? (
+              <div className="am-variants-empty">
+                <Layers size={18} />
+                <strong>No variants yet</strong>
+                <p>Snapshot your current look to save and compare variations.</p>
+              </div>
+            ) : (
+              <div className="am-variants-list">
+                {variants.map((variant) => (
+                  <div key={variant.id} className={`am-variant-item ${activeVariantId === variant.id ? "active" : ""}`}>
+                    <button
+                      type="button"
+                      title={`Apply ${variant.label}`}
+                      aria-label={`Apply variant: ${variant.label}`}
+                      className={`am-variant-card ${activeVariantId === variant.id ? "active" : ""}`}
+                      onClick={() => applyVariant(variant)}
+                    >
+                      {variant.thumb ? (
+                        <img src={variant.thumb} alt={variant.label} />
+                      ) : (
+                        <div className="am-variant-placeholder" />
+                      )}
+                    </button>
+                    <div className="am-variant-foot">
+                      {editingVariantId === variant.id ? (
+                        <input
+                          type="text"
+                          className="am-variant-rename-input"
+                          autoFocus
+                          value={editingVariantLabel}
+                          onChange={(e) => setEditingVariantLabel(e.target.value)}
+                          onBlur={() => commitRenameVariant(variant.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") commitRenameVariant(variant.id);
+                            if (e.key === "Escape") {
+                              setEditingVariantId(null);
+                              setEditingVariantLabel("");
+                            }
+                          }}
+                        />
+                      ) : (
+                        <div
+                          className="am-variant-meta"
+                          onDoubleClick={() => {
+                            setEditingVariantId(variant.id);
+                            setEditingVariantLabel(variant.label);
+                          }}
+                        >
+                          <span className="am-variant-name" title={variant.label}>{variant.label}</span>
+                          <span className="am-variant-style">{variant.styleName}</span>
+                        </div>
+                      )}
+                      <div className="am-variant-actions">
+                        <button
+                          type="button"
+                          className="am-variant-icon-btn"
+                          title="Update variant with current canvas"
+                          aria-label={`Update ${variant.label}`}
+                          onClick={() => updateVariantFromCurrent(variant.id)}
+                        >
+                          <RotateCw size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          className="am-variant-icon-btn"
+                          title="Rename variant"
+                          aria-label={`Rename ${variant.label}`}
+                          onClick={() => {
+                            setEditingVariantId(variant.id);
+                            setEditingVariantLabel(variant.label);
+                          }}
+                        >
+                          <Pencil size={11} />
+                        </button>
+                        <button
+                          type="button"
+                          className="am-variant-icon-btn danger"
+                          title="Delete variant"
+                          aria-label={`Delete ${variant.label}`}
+                          onClick={() => deleteVariant(variant.id)}
+                        >
+                          <Trash2 size={11} />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </aside>
+        )}
 
         {/* CENTER CANVAS STAGE */}
         <main ref={stageRef} className="am-stage">
+          {!visualizeOpen && (
+            <div className="am-stage-meta">
+              <span>{activeStyleMeta} · {state.fontSize} PT · {zoom}%</span>
+              <span>{activeRightMeta}</span>
+            </div>
+          )}
           {visualizeOpen ? (
             /* VISUALIZE 47-MOCKUP GALLERY */
             <div className="am-visualize-view">
@@ -1102,158 +1441,23 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
           {!visualizeOpen && (
             <nav className="action-bar" aria-label="Primary actions">
               <button type="button" className="am-action-btn" title="Upload, or drop a file here" onClick={() => fileInputRef.current?.click()}>
-                <Upload size={14} />
                 <span>Upload</span>
               </button>
               <button type="button" className="am-action-btn" title="New image, new look" onClick={handleInspire}>
-                <Sparkles size={14} />
                 <span>Inspire</span>
               </button>
-              <button type="button" className="am-action-btn" title="Same image, next look" onClick={handleRestyle}>
-                <RotateCw size={14} />
+              <button type="button" className="am-action-btn is-pill-active" title="Same image, next look" onClick={handleRestyle}>
                 <span>Restyle</span>
               </button>
               <button type="button" className="am-action-btn" title="Same look, next background" onClick={handleShuffle}>
-                <Shuffle size={14} />
                 <span>Shuffle</span>
               </button>
               <button type="button" className="am-action-btn" title="Open media library" onClick={() => setLibraryOpen(true)}>
-                <LayoutGrid size={14} />
                 <span>Library</span>
               </button>
               <button type="button" className="am-action-btn" title="Preview in mockups" onClick={() => setVisualizeOpen(true)}>
-                <Eye size={14} />
                 <span>Visualize</span>
               </button>
-
-              <div className="am-export-anchor">
-                <button type="button" className="am-action-export" onClick={() => setExportOpen((o) => !o)}>
-                  <Download size={14} />
-                  <span>Export</span>
-                </button>
-                {exportOpen && (
-                  <div className="export-pop" role="dialog" aria-label="Export options">
-                    <div className="export-pop-section">
-                      <span className="export-pop-label">FORMAT</span>
-                      <div className="am-export-grid-4">
-                        {(["PNG", "JPG", "GIF", "MP4"] as ExportFormat[]).map((fmt) => (
-                          <button
-                            key={fmt}
-                            type="button"
-                            className={`am-exp-opt ${exportFormat === fmt ? "active" : ""}`}
-                            onClick={() => setExportFormat(fmt)}
-                          >
-                            {fmt}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <div className="export-pop-section">
-                      <span className="export-pop-label">AS CODE</span>
-                      <div className="am-export-grid-3">
-                        {(["Text", "HTML", "SVG", "JSON", "Markdown"] as ExportFormat[]).map((fmt) => (
-                          <button
-                            key={fmt}
-                            type="button"
-                            className={`am-exp-opt ${exportFormat === fmt ? "active" : ""}`}
-                            onClick={() => setExportFormat(fmt)}
-                          >
-                            {fmt}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    {(exportFormat === "PNG" || exportFormat === "JPG" || exportFormat === "GIF" || exportFormat === "MP4") && (
-                      <div className="export-pop-section">
-                        <div className="am-slider-head">
-                          <span className="export-pop-label">RESOLUTION</span>
-                          <span className="am-readout">{canvasW * exportScale} × {canvasH * exportScale} px</span>
-                        </div>
-                        <div className="am-export-grid-4">
-                          {([1, 2, 3, 4] as ExportScale[]).map((sc) => (
-                            <button
-                              key={sc}
-                              type="button"
-                              className={`am-exp-opt ${exportScale === sc ? "active" : ""}`}
-                              onClick={() => setExportScale(sc)}
-                            >
-                              {sc}×
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {(exportFormat === "GIF" || exportFormat === "MP4") && (
-                      <div className="export-pop-section">
-                        <span className="export-pop-label">DURATION</span>
-                        <div className="am-export-grid-3">
-                          {([2, 4, 6] as ExportDuration[]).map((dur) => (
-                            <button
-                              key={dur}
-                              type="button"
-                              className={`am-exp-opt ${exportDuration === dur ? "active" : ""}`}
-                              onClick={() => setExportDuration(dur)}
-                            >
-                              {dur}s
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className="am-export-cta"
-                      disabled={exportBusy}
-                      onClick={async () => {
-                        if (!mainCanvasRef.current) return;
-                        
-                        if (exportFormat === "GIF" || exportFormat === "MP4") {
-                          setExportBusy(true);
-                          try {
-                            if (exportFormat === "GIF") {
-                              const fps = GIF_EXPORT_FPS;
-                              const frameCount = exportDuration * fps;
-                              const baseName = `glyphlab-${state.styleId}`;
-                              await encodeGif(
-                                frameCount,
-                                1000 / fps,
-                                canvasW * exportScale,
-                                canvasH * exportScale,
-                                async (index) => {
-                                  const tempCanvas = document.createElement("canvas");
-                                  tempCanvas.width = canvasW * exportScale;
-                                  tempCanvas.height = canvasH * exportScale;
-                                  const ctx = tempCanvas.getContext("2d")!;
-                                  ctx.imageSmoothingEnabled = true;
-                                  ctx.drawImage(mainCanvasRef.current!, 0, 0, tempCanvas.width, tempCanvas.height);
-                                  return ctx.getImageData(0, 0, tempCanvas.width, tempCanvas.height).data;
-                                },
-                                `${baseName}.gif`
-                              );
-                              setToast(`Exported GIF (${exportDuration}s)`);
-                            } else if (exportFormat === "MP4") {
-                              const baseName = `glyphlab-${state.styleId}`;
-                              await recordCanvasVideo(mainCanvasRef.current, exportDuration * 1000, baseName);
-                              setToast(`Exported MP4 (${exportDuration}s)`);
-                            }
-                          } catch (err) {
-                            console.error("Export failed:", err);
-                            setToast("Export failed");
-                          }
-                          setExportBusy(false);
-                          setExportOpen(false);
-                        } else {
-                          exportStudioOutput(mainCanvasRef.current, exportFormat, exportScale, state);
-                          setToast(`Exported ${exportFormat} (${exportScale}×)`);
-                          setExportOpen(false);
-                        }
-                      }}
-                    >
-                      <Download size={14} /> {exportBusy ? "Exporting..." : `Export ${exportFormat}`}
-                    </button>
-                  </div>
-                )}
-              </div>
             </nav>
           )}
         </main>
@@ -1267,35 +1471,11 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
           </div>
         ) : (
           <aside className="am-right-dock" aria-label="Properties">
-            {/* Inner Vertical Icon Rail */}
-            <div className="am-prop-rail" role="tablist" aria-label="Property categories">
-              {propertyTabs.map((tab) => {
-                const Icon = tab.icon;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={activePropertyTab === tab.id}
-                    aria-label={tab.label}
-                    title={tab.label}
-                    className={`am-prop-rail-btn ${activePropertyTab === tab.id ? "active" : ""}`}
-                    onClick={() => {
-                      setActivePropertyTab(tab.id);
-                      if (tab.id !== "PostFX") setOpenPostFXPopover(null);
-                    }}
-                  >
-                    <Icon size={15} />
-                  </button>
-                );
-              })}
-            </div>
-
             {/* Properties Body */}
             <div className="am-dock-main">
               <div className="am-dock-head">
                 <span className="am-dock-title">
-                  / {(propertyTabs.find((t) => t.id === activePropertyTab)?.label ?? "CHARACTERS").toUpperCase()}
+                  {propertyTabs.find((t) => t.id === activePropertyTab)?.label ?? "Characters"}
                 </span>
                 <div className="am-dock-head-right">
                   <select
@@ -1321,6 +1501,15 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
               </div>
 
               <div className="am-dock-scroll">
+                {(activePropertyTab === "Engine" || activePropertyTab === "Color") && (
+                  <div className="am-tone-curve" aria-hidden="true">
+                    <svg viewBox="0 0 256 64" preserveAspectRatio="none">
+                      <path d={toneCurvePaths.secondary} fill="rgba(201, 164, 92, 0.24)" />
+                      <path d={toneCurvePaths.primary} fill="rgba(201, 164, 92, 0.42)" />
+                      <path d={toneCurvePaths.stroke} fill="none" stroke="rgba(201, 164, 92, 0.65)" strokeWidth="1.2" />
+                    </svg>
+                  </div>
+                )}
                 {activePropertyTab === "Engine" && (
                   <>
                     {/* Shared Backdrop Group */}
@@ -2075,79 +2264,59 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         </div>
       )}
 
-      {/* LIBRARY DRAWER */}
+      {/* LIBRARY MODAL */}
       {libraryOpen && (
         <div className="am-modal-backdrop" onClick={() => setLibraryOpen(false)}>
           <div className="am-library-modal" role="dialog" aria-label="Library" onClick={(e) => e.stopPropagation()}>
-            <div className="am-modal-head">
-              <div>
+            <div className="am-library-head">
+              <div className="am-library-head-title">
                 <strong>Library</strong>
-                <span className="am-readout" style={{ marginLeft: 10 }}>Photos · Renders · Videos · Recipes</span>
+                <span className="am-library-sub">{LIBRARY_ITEMS.length} sample photos</span>
               </div>
-              <button type="button" className="am-icon-btn" onClick={() => setLibraryOpen(false)}>✕</button>
-            </div>
-            <div className="am-pill-row" style={{ marginBottom: 14 }}>
-              {(["All", "Photos", "Renders", "Videos", "Recipes"] as const).map((tab) => (
+              <div className="am-library-head-actions">
                 <button
-                  key={tab}
                   type="button"
-                  className={`am-pill ${libraryFilter === tab ? "active" : ""}`}
-                  onClick={() => setLibraryFilter(tab)}
+                  className="am-library-upload-btn"
+                  onClick={() => fileInputRef.current?.click()}
                 >
-                  {tab}
+                  <Upload size={13} />
+                  <span>Upload</span>
                 </button>
-              ))}
+                <button
+                  type="button"
+                  className="am-library-close-btn"
+                  aria-label="Close library"
+                  onClick={() => setLibraryOpen(false)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
             </div>
             <div className="am-library-grid">
-              {libraryFilter !== "Recipes" &&
-                LIBRARY_ITEMS.filter(
-                  (it) =>
-                    libraryFilter === "All" ||
-                    (libraryFilter === "Photos" && it.kind === "photo") ||
-                    (libraryFilter === "Renders" && it.kind === "render") ||
-                    (libraryFilter === "Videos" && it.kind === "video")
-                ).map((item) => {
-                  const thumb = buildProceduralSource(item).toDataURL("image/jpeg", 0.7);
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="am-lib-card"
-                      onClick={() => {
-                        setUploadedUrl(null);
-                        setUploadedIsVideo(false);
-                        setActiveLibraryItem(item);
-                        setSourceVersion((v) => v + 1);
-                        setLibraryOpen(false);
-                        setToast(`Loaded ${item.title}`);
-                      }}
-                    >
-                      <img src={thumb} alt={item.title} />
-                      <div>
-                        <strong>{item.title}</strong>
-                        <small>{item.kind.toUpperCase()} · {item.width}×{item.height}</small>
-                      </div>
-                    </button>
-                  );
-                })}
-              {(libraryFilter === "All" || libraryFilter === "Recipes") &&
-                DEFAULT_RECIPES.map((rec) => (
+              {LIBRARY_ITEMS.map((item) => {
+                const isSelected = !uploadedUrl && activeLibraryItem.id === item.id;
+                return (
                   <button
-                    key={rec.id}
+                    key={item.id}
                     type="button"
-                    className="am-lib-card"
+                    className={`am-lib-card ${isSelected ? "active" : ""}`}
                     onClick={() => {
-                      applyRecipe(rec);
+                      setUploadedUrl(null);
+                      setUploadedIsVideo(false);
+                      setActiveLibraryItem(item);
+                      setSourceVersion((v) => v + 1);
                       setLibraryOpen(false);
+                      setToast(`Loaded ${item.title}`);
                     }}
                   >
-                    <img src={styleThumbs[rec.styleId]} alt={rec.name} />
-                    <div>
-                      <strong>{rec.name}</strong>
-                      <small>RECIPE · {rec.note}</small>
+                    <img src={item.url} alt={item.title} loading="lazy" />
+                    <div className="am-lib-card-meta">
+                      <strong>{item.title}</strong>
+                      <small>{item.author} · {item.width}×{item.height}</small>
                     </div>
                   </button>
-                ))}
+                );
+              })}
             </div>
           </div>
         </div>

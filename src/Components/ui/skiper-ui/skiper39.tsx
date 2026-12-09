@@ -45,9 +45,9 @@ const CrowdCanvas = ({ src, rows = 15, cols = 7 }: CrowdCanvasProps) => {
     let rafId = 0;
     let last = 0;
 
-    // Target rendered height for a peep — roughly 55% of footer height so
-    // the crowd fills from mid-height to the bottom, packed like the reference.
-    const peepScale = () => stageH * 0.82;
+    // Target rendered height for a peep — fits cleanly below the raised footer CTA
+    // while extending flush to the bottom edge of the viewport.
+    const peepScale = () => stageH * 0.72;
 
     const makePeep = (spriteIdx: number, startProgress = 0): Peep => {
       const sp = sprites[spriteIdx];
@@ -56,8 +56,8 @@ const CrowdCanvas = ({ src, rows = 15, cols = 7 }: CrowdCanvasProps) => {
       const dir: 1 | -1 = Math.random() > 0.5 ? 1 : -1;
       const speed = 18 + Math.random() * 22; // px/s — slow, crowd-like
 
-      // vertical scatter: tiny — keep figures pinned to the bottom
-      const bottomY = stageH - Math.random() * stageH * 0.02;
+      // Anchor slightly past stageH to absorb sprite cell bottom padding & bobbing
+      const bottomY = stageH + h * 0.06 + Math.random() * 6;
 
       const totalDist = stageW + w;
       let startX: number;
@@ -127,10 +127,10 @@ const CrowdCanvas = ({ src, rows = 15, cols = 7 }: CrowdCanvasProps) => {
         // Recycle when off-screen
         if (p.dir === 1 && p.x > stageW + p.w) {
           p.x = -p.w;
-          p.bottomY = stageH - Math.random() * stageH * 0.02;
+          p.bottomY = stageH + p.h * 0.06 + Math.random() * 6;
         } else if (p.dir === -1 && p.x < -p.w) {
           p.x = stageW;
-          p.bottomY = stageH - Math.random() * stageH * 0.02;
+          p.bottomY = stageH + p.h * 0.06 + Math.random() * 6;
         }
 
         const bobY = Math.sin(p.bobPhase) * p.bobAmp;

@@ -17,8 +17,8 @@
     "generate:ascii-catalog": "node scripts/generate-ascii-art-catalog.mjs",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
-    "start": "vite",
-    "dev": "vite",
+    "start": "vite --host 0.0.0.0 --port 3000",
+    "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "vite build",
     "preview": "vite preview"
   },

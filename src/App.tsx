@@ -38,8 +38,8 @@ import "./studio/ascii-magic.css";
 import TechText from "./Components/TechText.jsx";
 import { StudioWorkspace } from "./studio/StudioWorkspace";
 
-const DEFAULT_IMAGE_URL = `${import.meta.env.BASE_URL}wallpaper.jpg`;
-const DEFAULT_IMAGE_NAME = "Edit of wallpaper.jpg";
+const DEFAULT_IMAGE_URL = `${import.meta.env.BASE_URL}assets/aistudio/ville-kaisla-HNCSCpWrVJA-unsplash_fe71e6ef.jpg`;
+const DEFAULT_IMAGE_NAME = "Garage Audi R8";
 
 
 type StudioTab = "Realtime" | "Generative";
@@ -445,47 +445,9 @@ function makeDemoCanvas(width: number, height: number) {
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext("2d");
-  if (!ctx) return canvas;
-
-  const sky = ctx.createLinearGradient(0, 0, width, height);
-  sky.addColorStop(0, "#183d41");
-  sky.addColorStop(0.55, "#e07d53");
-  sky.addColorStop(1, "#f2c56b");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.fillStyle = "#ffcf74";
-  ctx.beginPath();
-  ctx.arc(width * 0.73, height * 0.34, height * 0.13, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = "#152e36";
-  ctx.beginPath();
-  ctx.moveTo(0, height * 0.66);
-  ctx.lineTo(width * 0.3, height * 0.38);
-  ctx.lineTo(width * 0.48, height * 0.64);
-  ctx.lineTo(width * 0.7, height * 0.43);
-  ctx.lineTo(width, height * 0.68);
-  ctx.lineTo(width, height);
-  ctx.lineTo(0, height);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = "#25545a";
-  ctx.beginPath();
-  ctx.moveTo(0, height * 0.76);
-  ctx.lineTo(width * 0.28, height * 0.57);
-  ctx.lineTo(width * 0.53, height * 0.83);
-  ctx.lineTo(width * 0.78, height * 0.61);
-  ctx.lineTo(width, height * 0.78);
-  ctx.lineTo(width, height);
-  ctx.lineTo(0, height);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = "rgba(255, 215, 143, .5)";
-  for (let i = 0; i < 10; i += 1) {
-    ctx.fillRect(width * 0.57 + i * 6, height * 0.75 + i * 3, 32 - i, 2);
+  if (ctx) {
+    ctx.fillStyle = "#0a0a0a";
+    ctx.fillRect(0, 0, width, height);
   }
   return canvas;
 }
@@ -1115,6 +1077,7 @@ function Header({ studio = false, flow = false }: { studio?: boolean; flow?: boo
   return (
     <header className={menuOpen ? "topbar menu-open" : "topbar"}>
       <Link to="/" className="brand" aria-label="Glyph Lab home">
+        <span style={{ color: "#c9a45c", marginRight: 2 }}>✦</span>
         <span>glyph<span className="brand-light">lab</span></span>
       </Link>
       <nav className={menuOpen ? "top-links open" : "top-links"}>
@@ -1148,8 +1111,8 @@ function HomePage() {
                   fontSize={92}
                   fontWeight={500}
                   letterSpacing={-0.06}
-                  color="#edece7"
-                  accentColor="#38bdf8"
+                  color="#f2ede4"
+                  accentColor="#c9a45c"
                   align="left"
                   reveal="letter"
                   dashLength={5}
@@ -1173,8 +1136,8 @@ function HomePage() {
                   fontSize={92}
                   fontWeight={500}
                   letterSpacing={-0.06}
-                  color="#edece7"
-                  accentColor="#38bdf8"
+                  color="#f2ede4"
+                  accentColor="#c9a45c"
                   align="left"
                   reveal="letter"
                   dashLength={5}
@@ -1650,7 +1613,7 @@ function StudioPage() {
         <div className="editor-grid">
           <section className="preview-column">
             <div className="preview-toolbar">
-              <div className="file-state"><span className="status-dot" /><span>{fileName || "SUNSET STUDY / SAMPLE"}</span></div>
+              <div className="file-state"><span className="status-dot" /><span>{fileName || DEFAULT_IMAGE_NAME}</span></div>
               <div className="preview-actions">
                 <button className="text-button" onClick={() => setPanel("library")}><Upload size={14} /> Replace</button>
                 <button className="text-button" onClick={() => setPanel("recipes")}><Sparkles size={14} /> Looks</button>
@@ -1816,8 +1779,8 @@ function StudioPage() {
           <div className="modal-head"><div><span className="eyebrow">GLYPHLAB / STUDIO</span><h2 id="modal-heading">{panel === "library" ? "Bring in a picture" : panel === "recipes" ? "A few ready-made looks" : panel === "export" ? "Save your creation" : "A quick note"}</h2></div><button className="icon-button" aria-label="Close dialog" onClick={() => setPanel(null)}><X size={18} /></button></div>
           {panel === "library" && <div className="upload-drop">
             <div className="upload-mark"><ImagePlus size={25} /></div><h3>Drop it right here</h3><p>JPG, PNG, GIF, WEBP, MP4, or WEBM. Your files stay in this browser.</p><button className="button-primary" onClick={() => fileInputRef.current?.click()}>Browse files <ArrowRight size={15} /></button>
-            <span className="upload-or">or use the included wallpaper</span>
-            <button className="text-button" onClick={() => { setSourceUrl(DEFAULT_IMAGE_URL); setSourceReady(false); setFileName(DEFAULT_IMAGE_NAME); setIsVideo(false); setUseTextAsImage(false); setPanel(null); }}>Use default wallpaper</button>
+            <span className="upload-or">or use the included sample photo</span>
+            <button className="text-button" onClick={() => { setSourceUrl(DEFAULT_IMAGE_URL); setSourceReady(false); setFileName(DEFAULT_IMAGE_NAME); setIsVideo(false); setUseTextAsImage(false); setPanel(null); }}>Use sample photo</button>
           </div>}
           {panel === "recipes" && <div className="recipe-grid">{RECIPES.map((recipe, index) => <button className={`recipe-card recipe-${index}`} key={recipe.name} onClick={() => chooseRecipe(recipe)}><span className="recipe-art" style={{ color: recipe.color }}>{recipe.style === "ASCII" ? "@#%+=:." : recipe.style === "Dither" ? "░▒▓▒░" : recipe.style === "Pixel" ? "▉ ▉ ▉" : recipe.style === "Mosaic" ? "◇ ◆ ◇" : recipe.style === "LEGO" ? "▦ ▦ ▦" : "⌁ ╳ ⌁"}</span><span className="recipe-name">{recipe.name}</span><span className="recipe-note">{recipe.note}</span><span className="recipe-use">Use this look <ArrowRight size={12} /></span></button>)}</div>}
           {panel === "export" && <div className="export-body"><div className="export-preview"><canvas ref={(element) => { if (element && canvasRef.current) { element.width = 160; element.height = 100; element.getContext("2d")?.drawImage(canvasRef.current, 0, 0, 160, 100); } }} /></div><div className="export-details"><strong>PNG image</strong><span>Ready to save · {style} finish</span><label className="export-select-label">Image size<select value={exportScale} onChange={(event) => setExportScale(event.target.value)}><option>1× · 960 × 600</option><option>2× · 1920 × 1200</option><option>3× · 2880 × 1800</option></select><ChevronDown size={14} /></label><button className="button-primary full-button" onClick={saveArtwork}><ArrowDownToLine size={15} /> Download PNG</button><button className="copy-button" onClick={copyArtwork}><Copy size={14} /> Copy ASCII text</button><button className="copy-button" onClick={saveArtworkText}><FileText size={14} /> Save text file</button></div></div>}
@@ -1948,7 +1911,7 @@ function FlowPage_Legacy() {
                 <div className="flow-node-header"><span className="flow-grip">⠿</span><strong>01 / SOURCE</strong><select aria-label="Source type" value={sourceMode} onChange={(event) => setSourceMode(event.target.value as "Image" | "Text")}><option>Image</option><option>Text</option></select></div>
                 {sourceMode === "Image" ? <div className="flow-node-content">
                   {sourceUrl ? <img ref={imageRef} className="flow-source-image" src={sourceUrl} alt="Selected flow source" onLoad={() => setSourceReady(true)} onError={() => setNotice("Could not load the selected image.")} /> : <div className="flow-source-placeholder"><ImagePlus size={22} /><span>Drop an image or use the sample</span></div>}
-                  <div className="flow-source-actions"><span title={fileName}>{fileName || "SUNSET STUDY / SAMPLE"}</span><button className="text-button" onClick={() => fileInputRef.current?.click()}><Upload size={12} /> Replace</button></div>
+                  <div className="flow-source-actions"><span title={fileName}>{fileName || DEFAULT_IMAGE_NAME}</span><button className="text-button" onClick={() => fileInputRef.current?.click()}><Upload size={12} /> Replace</button></div>
                 </div> : <div className="flow-node-content"><textarea aria-label="Text source" value={sourceText} onChange={(event) => setSourceText(event.target.value)} /><span className="flow-source-note">Text is rendered locally as the source image.</span></div>}
                 <input ref={fileInputRef} className="hidden-input" type="file" accept="image/*" aria-label="Choose a flow source image" onChange={handleUpload} />
               </article>
