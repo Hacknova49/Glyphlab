@@ -3,12 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "dependencies": {
+    "ascii-magic-art": "^1.1.0",
+    "gifenc": "^1.0.3",
     "lucide-react": "^0.541.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^7.18.7"
   },
   "scripts": {
+    "prestart": "npm run generate:ascii-catalog",
+    "predev": "npm run generate:ascii-catalog",
+    "prebuild": "npm run generate:ascii-catalog",
+    "generate:ascii-catalog": "node scripts/generate-ascii-art-catalog.mjs",
     "predeploy": "npm run build",
     "deploy": "gh-pages -d dist",
     "start": "vite",

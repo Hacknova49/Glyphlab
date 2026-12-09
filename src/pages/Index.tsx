@@ -4,6 +4,8 @@ import { DataPreview } from '@/components/DataPreview';
 import { Dataset } from '@/types/data';
 import { analyzeDataset } from '@/utils/dataUtils';
 import { BarChart3, Brain, Sparkles } from 'lucide-react';
+import TechText from '@/Components/TechText';
+import Footer from '@/Components/Footer';
 
 const Index = () => {
   const [dataset, setDataset] = useState<Dataset | null>(null);
@@ -23,16 +25,56 @@ const Index = () => {
     <div className="min-h-screen bg-background">
       {/* Hero Section */}
       <div className="border-b bg-gradient-to-br from-background to-accent/5">
-        <div className="container mx-auto px-4 py-16">
-          <div className="text-center space-y-6 max-w-4xl mx-auto">
-            <div className="flex items-center justify-center gap-2 mb-4">
-              <Brain className="w-8 h-8 text-primary" />
-              <h1 className="text-4xl lg:text-6xl font-bold bg-gradient-to-r from-foreground to-foreground/60 bg-clip-text text-transparent">
-                DataExplorer
-              </h1>
-              <Sparkles className="w-8 h-8 text-primary" />
+        <div className="container mx-auto px-4 pt-14 pb-10">
+          <div className="text-center space-y-4 max-w-5xl mx-auto">
+
+            {/* TechText Hero — line 1 */}
+            <div className="w-full h-36">
+              <TechText
+                text="Make images"
+                fontSize={130}
+                fontWeight={700}
+                letterSpacing={-0.04}
+                reveal="letter"
+                dashLength={5}
+                dashGap={3}
+                strokeWidth={1.5}
+                specks={14}
+                intro="assemble"
+                introDuration={1.8}
+                sweep
+                clickKick
+                draggable
+                bounce={0.5}
+                guides={false}
+                align="center"
+              />
             </div>
-            <p className="text-xl lg:text-2xl text-muted-foreground leading-relaxed">
+
+            {/* TechText Hero — line 2 */}
+            <div className="w-full h-36">
+              <TechText
+                text="speak in pixels."
+                fontSize={130}
+                fontWeight={700}
+                letterSpacing={-0.04}
+                reveal="letter"
+                dashLength={5}
+                dashGap={3}
+                strokeWidth={1.5}
+                specks={14}
+                intro="assemble"
+                introDuration={2.2}
+                sweep
+                clickKick
+                draggable
+                bounce={0.5}
+                guides={false}
+                align="center"
+              />
+            </div>
+
+            <p className="text-xl lg:text-2xl text-muted-foreground leading-relaxed pt-2">
               Your friendly data science companion. Upload any CSV or Excel file and explore it with 
               powerful analytics, beautiful visualizations, and intelligent insights — no coding required.
             </p>
@@ -64,6 +106,8 @@ const Index = () => {
           <DataPreview dataset={dataset} />
         )}
       </div>
+
+      <Footer />
     </div>
   );
 };
