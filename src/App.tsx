@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Footer from "./Components/Footer";
+import MoodShowcase from "./Components/MoodShowcase";
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -1077,7 +1078,6 @@ function Header({ studio = false, flow = false }: { studio?: boolean; flow?: boo
   return (
     <header className={menuOpen ? "topbar menu-open" : "topbar"}>
       <Link to="/" className="brand" aria-label="Glyph Lab home">
-        <span style={{ color: "#c9a45c", marginRight: 2 }}>✦</span>
         <span>glyph<span className="brand-light">lab</span></span>
       </Link>
       <nav className={menuOpen ? "top-links open" : "top-links"}>
@@ -1184,21 +1184,7 @@ function HomePage() {
           </div>
         </section>
 
-        <section className="trust-line"><span>MADE FOR CURIOUS EYES</span><span>POSTERS</span><span>PLAYLIST COVERS</span><span>PROFILE ART</span><span>JUST FOR FUN</span></section>
-
-        <section className="looks-band">
-          <div><span className="eyebrow">A FEW PLACES TO START</span><h2>Pick a mood, then make it <em>yours.</em></h2></div>
-          <Link to="/recipes" className="quiet-link">Browse the looks <ArrowRight size={14} /></Link>
-          <div className="look-swatches">
-            {RECIPES.slice(0, 4).map((recipe, index) => (
-              <button key={recipe.name} className={`look-swatch swatch-${index}`} onClick={() => navigate(`/app?style=${recipe.style}&color=${encodeURIComponent(recipe.color)}`)}>
-                <span className="swatch-art">{index === 0 ? "@#%+=:." : index === 1 ? "▦ ░ ▒ ▓" : index === 2 ? "▉ ▉ ▉" : "◇ ◇ ◇"}</span>
-                <span className="swatch-name">{recipe.name}</span>
-                <span className="swatch-note">{recipe.style} treatment</span>
-              </button>
-            ))}
-          </div>
-        </section>
+        <MoodShowcase />
         <section className="bottom-cta" style={{ display: "none" }}>
           <div><span className="eyebrow">YOUR NEXT HAPPY ACCIDENT</span><h2>Go make a little <em>noise.</em></h2></div>
           <button className="button-primary" onClick={() => navigate("/app")}>Open the studio <ArrowRight size={16} /></button>

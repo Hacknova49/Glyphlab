@@ -82,7 +82,7 @@ import {
   GIF_EXPORT_FPS,
   loadLibrarySource,
   prepareCroppedColorSource,
-  recordCanvasVideo,
+  recordRenderedVideo,
   renderStudioCanvas,
   renderStyleThumbnail,
 } from "./renderer";
@@ -560,7 +560,10 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     });
 
   const isVideoSource = Boolean(uploadedUrl && uploadedIsVideo);
-  const isAnimatedScene = state.animationEnabled || state.depthEnabled || isVideoSource;
+  const hasAnimatedPostFX = Boolean(
+    state.postFXEnabled.filmGrain || state.postFXEnabled.filmDust || state.postFXEnabled.glitch
+  );
+  const isAnimatedScene = state.animationEnabled || state.depthEnabled || isVideoSource || hasAnimatedPostFX;
 
   const handleAnimatedExport = async () => {
     const main = mainCanvasRef.current;
@@ -568,22 +571,33 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     setExportBusy(true);
     setExportOpen(false);
     const durationMs = exportDuration * 1000;
-    const baseName = `ascii-magic-${state.styleId}`;
+    const baseName = `glyphlab-${state.styleId}`;
+    const src = getActiveSource();
+    const videoEl = isVideoSource ? uploadedVideoRef.current : null;
+    const frameW = main.width;
+    const frameH = main.height;
+    const frameCanvas = document.createElement("canvas");
+    frameCanvas.width = frameW;
+    frameCanvas.height = frameH;
 
     try {
       if (exportFormat === "GIF") {
         const fps = GIF_EXPORT_FPS;
         const frameCount = Math.max(2, Math.round(fps * exportDuration));
         const delayMs = Math.round(1000 / fps);
-        const src = getActiveSource();
-        const videoEl = isVideoSource ? uploadedVideoRef.current : null;
-        const scale = Math.min(1, 720 / main.width);
-        const w = Math.round(main.width * scale);
-        const h = Math.round(main.height * scale);
+        const maxSide = exportScale >= 2 ? 900 : 720;
+        const scale = Math.min(1, maxSide / Math.max(frameW, frameH));
+        const w = Math.max(2, Math.round(frameW * scale));
+        const h = Math.max(2, Math.round(frameH * scale));
         const exp = document.createElement("canvas");
+        exp.width = w;
+        exp.height = h;
+        const expCtx = exp.getContext("2d", { willReadFrequently: true })!;
         const wasPlaying = videoEl ? !videoEl.paused : false;
         if (videoEl) videoEl.pause();
-        setToast(`Rendering GIF · 0%`);
+        setToast("Rendering GIF · 0%");
+        let staticPrepared = false;
+
         await encodeGif(
           frameCount,
           delayMs,
@@ -593,27 +607,61 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             if (videoEl && isFinite(videoEl.duration) && videoEl.duration > 0) {
               await seekVideoTo(videoEl, Math.min(videoEl.duration - 0.05, (i / frameCount) * videoEl.duration));
             }
-            renderStudioCanvas(exp, src, state, i * delayMs, maskCanvasRef.current, { width: w, height: h });
-            const ctx = exp.getContext("2d", { willReadFrequently: true })!;
-            return ctx.getImageData(0, 0, w, h).data;
+            if (isAnimatedScene || !staticPrepared) {
+              renderStudioCanvas(frameCanvas, src, state, i * delayMs, maskCanvasRef.current, {
+                width: frameW,
+                height: frameH,
+              });
+              staticPrepared = true;
+            }
+            expCtx.fillStyle = "#0b0a09";
+            expCtx.fillRect(0, 0, w, h);
+            expCtx.imageSmoothingEnabled = true;
+            expCtx.drawImage(frameCanvas, 0, 0, w, h);
+            return expCtx.getImageData(0, 0, w, h).data;
           },
-          `${baseName}-anim.gif`,
+          `${baseName}.gif`,
           (p) => setToast(`Rendering GIF · ${Math.round(p * 100)}%`)
         );
         if (videoEl && wasPlaying) videoEl.play().catch(() => undefined);
         setToast(`Exported GIF (${frameCount} frames, ${exportDuration}s)`);
       } else if (exportFormat === "MP4") {
-        setToast(`Recording video · 0%`);
-        const ext = await recordCanvasVideo(main, durationMs, `${baseName}-anim`, (p) =>
-          setToast(`Recording video · ${Math.round(p * 100)}%`)
-        );
+        const targetMax = exportScale >= 2 ? 1440 : 960;
+        const scale = Math.min(exportScale, targetMax / Math.max(frameW, frameH));
+        const recW = Math.max(2, Math.round(frameW * scale) & ~1);
+        const recH = Math.max(2, Math.round(frameH * scale) & ~1);
+        let staticRendered = false;
+        const wasPaused = videoEl ? videoEl.paused : false;
+        if (videoEl && wasPaused) videoEl.play().catch(() => undefined);
+
+        setToast("Recording video · 0%");
+        const ext = await recordRenderedVideo({
+          width: recW,
+          height: recH,
+          durationMs,
+          filename: baseName,
+          renderFrame: (ctx, elapsedMs, w, h) => {
+            if (isAnimatedScene || !staticRendered) {
+              renderStudioCanvas(frameCanvas, src, state, elapsedMs, maskCanvasRef.current, {
+                width: frameW,
+                height: frameH,
+              });
+              staticRendered = true;
+            }
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(frameCanvas, 0, 0, w, h);
+          },
+          onProgress: (p) => setToast(`Recording video · ${Math.round(p * 100)}%`),
+        });
+        if (videoEl && wasPaused) videoEl.pause();
         if (ext === "mp4") {
           setToast(`Exported MP4 (${exportDuration}s)`);
         } else {
           setToast("MP4 unsupported here — exported WebM instead.");
         }
       }
-    } catch {
+    } catch (err) {
+      console.error("Animated export failed:", err);
       setToast("Animated export failed.");
     } finally {
       setExportBusy(false);
@@ -859,7 +907,6 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
       <header className="spatial-navbar">
         <div className="am-nav-left">
           <button type="button" className="am-brand" onClick={() => navigate("/")}>
-            <span className="am-brand-spark">✦</span>
             <span>GlyphLab</span>
           </button>
           <div className="am-mode-tabs" role="tablist" aria-label="Workspace">
@@ -1042,44 +1089,10 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                   type="button"
                   className="am-export-cta"
                   disabled={exportBusy}
-                  onClick={async () => {
+                  onClick={() => {
                     if (!mainCanvasRef.current) return;
-
                     if (exportFormat === "GIF" || exportFormat === "MP4") {
-                      setExportBusy(true);
-                      try {
-                        if (exportFormat === "GIF") {
-                          const fps = GIF_EXPORT_FPS;
-                          const frameCount = exportDuration * fps;
-                          const baseName = `glyphlab-${state.styleId}`;
-                          await encodeGif(
-                            frameCount,
-                            1000 / fps,
-                            canvasW * exportScale,
-                            canvasH * exportScale,
-                            async () => {
-                              const tempCanvas = document.createElement("canvas");
-                              tempCanvas.width = canvasW * exportScale;
-                              tempCanvas.height = canvasH * exportScale;
-                              const ctx = tempCanvas.getContext("2d")!;
-                              ctx.imageSmoothingEnabled = true;
-                              ctx.drawImage(mainCanvasRef.current!, 0, 0, tempCanvas.width, tempCanvas.height);
-                              return ctx.getImageData(0, 0, tempCanvas.width, tempCanvas.height).data;
-                            },
-                            `${baseName}.gif`
-                          );
-                          setToast(`Exported GIF (${exportDuration}s)`);
-                        } else if (exportFormat === "MP4") {
-                          const baseName = `glyphlab-${state.styleId}`;
-                          await recordCanvasVideo(mainCanvasRef.current, exportDuration * 1000, baseName);
-                          setToast(`Exported MP4 (${exportDuration}s)`);
-                        }
-                      } catch (err) {
-                        console.error("Export failed:", err);
-                        setToast("Export failed");
-                      }
-                      setExportBusy(false);
-                      setExportOpen(false);
+                      void handleAnimatedExport();
                     } else {
                       exportStudioOutput(mainCanvasRef.current, exportFormat, exportScale, state);
                       setToast(`Exported ${exportFormat} (${exportScale}×)`);

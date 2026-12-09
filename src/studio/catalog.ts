@@ -760,6 +760,7 @@ export function encodeShareState(state: StudioState): string {
     v: 1,
     renderMode: state.styleId,
     fontSize: state.fontSize,
+    cellSize: state.cellSize,
     characterSetName: state.characterSetName,
     customChars: state.customChars,
     backdropMode: state.backdropMode,
@@ -792,6 +793,7 @@ export function decodeShareState(encoded: string | null): Partial<StudioState> |
       if (matched) patch.styleId = matched.id;
     }
     if (typeof parsed.fontSize === "number") patch.fontSize = parsed.fontSize;
+    if (typeof parsed.cellSize === "number") patch.cellSize = parsed.cellSize;
     if (typeof parsed.characterSetName === "string" && ALL_CHARACTER_SETS[parsed.characterSetName]) {
       patch.characterSetName = parsed.characterSetName;
     }

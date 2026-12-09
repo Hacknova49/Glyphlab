@@ -45,7 +45,7 @@ import {
   exportStudioOutput,
   GIF_EXPORT_FPS,
   loadLibrarySource,
-  recordCanvasVideo,
+  recordRenderedVideo,
   renderEffectThumbnail,
   renderStudioCanvas,
 } from "./renderer";
@@ -252,7 +252,7 @@ export function FlowWorkspace({
 
   // Evaluate graph from any node back to its Source chain
   const evaluateNodeChain = useCallback(
-    (targetNodeId: string, outW: number, outH: number): HTMLCanvasElement => {
+    (targetNodeId: string, outW: number, outH: number, timeMs = performance.now()): HTMLCanvasElement => {
       // Walk backwards via edges to build ordered chain
       const visited = new Set<string>();
       const chain: FlowNode[] = [];
@@ -285,7 +285,7 @@ export function FlowWorkspace({
             styleId: node.styleId ?? "characters",
           };
           const nextCanvas = document.createElement("canvas");
-          renderStudioCanvas(nextCanvas, currentInput, st, performance.now(), null, {
+          renderStudioCanvas(nextCanvas, currentInput, st, timeMs, null, {
             width: outW,
             height: outH,
             skipText: true,
@@ -299,7 +299,7 @@ export function FlowWorkspace({
             c.getContext("2d")!.drawImage(currentInput, 0, 0, outW, outH);
             currentInput = c;
           }
-          applySingleFlowEffect(currentInput, node.effect, studioState, performance.now());
+          applySingleFlowEffect(currentInput, node.effect, studioState, timeMs);
         }
       }
 
@@ -312,7 +312,7 @@ export function FlowWorkspace({
   const outputCanvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
   const sourceCanvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
 
-  // Render all Source & Output previews whenever graph changes
+  // Render all Source & Output previews whenever graph changes (at exact export proportion)
   useEffect(() => {
     graph.nodes.forEach((n) => {
       if (n.kind === "source") {
@@ -326,13 +326,20 @@ export function FlowWorkspace({
       } else if (n.kind === "output") {
         const el = outputCanvasRefs.current[n.id];
         if (el) {
+          const outW = n.outputWidth ?? 1000;
+          const outH = n.outputHeight ?? 1000;
           const w = 320;
-          const aspect = (n.outputHeight ?? 1000) / Math.max(1, n.outputWidth ?? 1000);
-          const h = Math.max(140, Math.min(380, Math.round(w * aspect)));
-          const rendered = evaluateNodeChain(n.id, w, h);
+          const h = Math.max(140, Math.min(380, Math.round(w * (outH / Math.max(1, outW)))));
+          const rendered = evaluateNodeChain(n.id, outW, outH, 0);
           el.width = w;
           el.height = h;
-          el.getContext("2d")?.drawImage(rendered, 0, 0, w, h);
+          const ctx = el.getContext("2d");
+          if (ctx) {
+            ctx.fillStyle = "#0b0a09";
+            ctx.fillRect(0, 0, w, h);
+            ctx.imageSmoothingEnabled = true;
+            ctx.drawImage(rendered, 0, 0, w, h);
+          }
         }
       }
     });
@@ -528,7 +535,6 @@ export function FlowWorkspace({
       <header className="spatial-navbar">
         <div className="am-nav-left">
           <button type="button" className="am-brand" onClick={() => navigate("/")}>
-            <span className="am-brand-spark">✦</span>
             <span>GlyphLab</span>
           </button>
           <div className="am-mode-tabs" role="tablist" aria-label="Workspace">
@@ -1411,44 +1417,88 @@ export function FlowWorkspace({
                     onClick={async () => {
                       const outNode = primaryOutputNode;
                       if (!outNode) return;
-                      const fullCanvas = evaluateNodeChain(outNode.id, outNode.outputWidth ?? 1000, outNode.outputHeight ?? 1000);
-                      
+                      const outW = outNode.outputWidth ?? 1000;
+                      const outH = outNode.outputHeight ?? 1000;
+
                       if (exportFormat === "GIF" || exportFormat === "MP4") {
                         setExportBusy(true);
+                        setExportOpen(false);
+                        const hasAnimatedNode = graph.nodes.some(
+                          (n) =>
+                            (n.kind === "style" && n.styleEnabled !== false && n.styleConfig?.animationEnabled) ||
+                            (n.kind === "effect" && n.effect?.enabled && (n.effect.effectId === "glitch" || n.effect.effectId === "filmGrain"))
+                        );
+                        let staticCanvas: HTMLCanvasElement | null = null;
+                        const renderAt = (tMs: number) => {
+                          if (!hasAnimatedNode && staticCanvas) return staticCanvas;
+                          const res = evaluateNodeChain(outNode.id, outW, outH, tMs);
+                          staticCanvas = res;
+                          return res;
+                        };
                         try {
                           if (exportFormat === "GIF") {
                             const fps = GIF_EXPORT_FPS;
-                            const frameCount = exportDuration * fps;
-                            const baseName = `glyphlab-flow`;
+                            const frameCount = Math.max(2, exportDuration * fps);
+                            const delayMs = Math.round(1000 / fps);
+                            const maxSide = exportScale >= 2 ? 900 : 720;
+                            const scale = Math.min(1, maxSide / Math.max(outW, outH));
+                            const gifW = Math.max(2, Math.round(outW * scale));
+                            const gifH = Math.max(2, Math.round(outH * scale));
+                            const tempCanvas = document.createElement("canvas");
+                            tempCanvas.width = gifW;
+                            tempCanvas.height = gifH;
+                            const ctx = tempCanvas.getContext("2d", { willReadFrequently: true })!;
+                            setToast("Rendering Flow GIF · 0%");
+
                             await encodeGif(
                               frameCount,
-                              1000 / fps,
-                              (outNode.outputWidth ?? 1000) * exportScale,
-                              (outNode.outputHeight ?? 1000) * exportScale,
+                              delayMs,
+                              gifW,
+                              gifH,
                               async (index) => {
-                                const tempCanvas = document.createElement("canvas");
-                                tempCanvas.width = (outNode.outputWidth ?? 1000) * exportScale;
-                                tempCanvas.height = (outNode.outputHeight ?? 1000) * exportScale;
-                                const ctx = tempCanvas.getContext("2d")!;
+                                const frame = renderAt(index * delayMs);
+                                ctx.fillStyle = "#0b0a09";
+                                ctx.fillRect(0, 0, gifW, gifH);
                                 ctx.imageSmoothingEnabled = true;
-                                ctx.drawImage(fullCanvas, 0, 0, tempCanvas.width, tempCanvas.height);
-                                return ctx.getImageData(0, 0, tempCanvas.width, tempCanvas.height).data;
+                                ctx.drawImage(frame, 0, 0, gifW, gifH);
+                                return ctx.getImageData(0, 0, gifW, gifH).data;
                               },
-                              `${baseName}.gif`
+                              "glyphlab-flow.gif",
+                              (p) => setToast(`Rendering Flow GIF · ${Math.round(p * 100)}%`)
                             );
                             setToast(`Exported Flow GIF (${exportDuration}s)`);
                           } else if (exportFormat === "MP4") {
-                            const baseName = `glyphlab-flow`;
-                            await recordCanvasVideo(fullCanvas, exportDuration * 1000, baseName);
-                            setToast(`Exported Flow MP4 (${exportDuration}s)`);
+                            const targetMax = exportScale >= 2 ? 1280 : 960;
+                            const scale = Math.min(exportScale, targetMax / Math.max(outW, outH));
+                            const recW = Math.max(2, Math.round(outW * scale) & ~1);
+                            const recH = Math.max(2, Math.round(outH * scale) & ~1);
+                            setToast("Recording Flow video · 0%");
+                            const ext = await recordRenderedVideo({
+                              width: recW,
+                              height: recH,
+                              durationMs: exportDuration * 1000,
+                              filename: "glyphlab-flow",
+                              renderFrame: (ctx, elapsedMs, w, h) => {
+                                const frame = renderAt(elapsedMs);
+                                ctx.imageSmoothingEnabled = true;
+                                ctx.drawImage(frame, 0, 0, w, h);
+                              },
+                              onProgress: (p) => setToast(`Recording Flow video · ${Math.round(p * 100)}%`),
+                            });
+                            setToast(
+                              ext === "mp4"
+                                ? `Exported Flow MP4 (${exportDuration}s)`
+                                : "MP4 unsupported here — exported Flow WebM instead."
+                            );
                           }
                         } catch (err) {
                           console.error("Export failed:", err);
-                          setToast("Export failed");
+                          setToast("Flow animated export failed");
+                        } finally {
+                          setExportBusy(false);
                         }
-                        setExportBusy(false);
-                        setExportOpen(false);
                       } else {
+                        const fullCanvas = evaluateNodeChain(outNode.id, outW, outH, 0);
                         exportStudioOutput(fullCanvas, exportFormat, exportScale, studioState, "glyphlab-flow");
                         setExportOpen(false);
                         setToast(`Exported Flow ${exportFormat} (${exportScale}×)`);
