@@ -1,5 +1,5 @@
 import React from "react";
-import { Skiper39 } from "./ui/skiper-ui/skiper39";
+import { Skiper39 } from "./Skiper39";
 import { ArrowRight } from "lucide-react";
 
 interface FooterProps {
