@@ -4,7 +4,10 @@ import {
   getStyleById,
   LIBRARY_ITEMS,
   PHOTO_FILTERS,
+  RETRO_TRACK_DEFAULTS,
 } from "./catalog";
+import { renderImageTrackEngine, renderRetromanEngine } from "./retrotrack";
+import { renderAndExportVideo } from "./videoExport";
 import { GIFEncoder, quantize, applyPalette } from "gifenc";
 import type {
   ColorBlendMode,
@@ -998,6 +1001,10 @@ export function renderStudioCanvas(
 
   if (engine === "dither") {
     renderDitherEngine(ctx, prepared, outW, outH, state);
+  } else if (engine === "retroman") {
+    renderRetromanEngine(ctx, prepared, outW, outH, state);
+  } else if (engine === "track") {
+    renderImageTrackEngine(ctx, prepared, outW, outH, state, timeMs);
   } else if (engine === "characters" || engine === "asciiStudio" || engine === "keycap" || engine === "disco") {
     const fontSize = Math.max(3, Math.min(80, state.fontSize));
     const cellH = Math.max(4, fontSize * 1.12);
@@ -1259,7 +1266,7 @@ export function renderStudioCanvas(
         ctx.restore();
       }
     } else if (!state.maskInvert) {
-      // Empty mask renders black (matches ascii-magic behavior!)
+      // Empty masks render black for consistent GlyphLab output.
       ctx.fillStyle = "#000000";
       ctx.fillRect(0, 0, outW, outH);
     }
@@ -1567,6 +1574,7 @@ export function renderStyleThumbnail(styleId: string, onLoad?: () => void): stri
   c.height = 120;
   const def = getStyleById(styleId);
   const st: StudioState = {
+    ...RETRO_TRACK_DEFAULTS,
     ...(def.defaults ?? {}),
     styleId: def.id,
     backdropMode: "Blurred Image",
@@ -1990,27 +1998,8 @@ export async function encodeGif(
   downloadFile(new Blob([gif.bytes() as unknown as BlobPart], { type: "image/gif" }), filename);
 }
 
-const VIDEO_MIME_CANDIDATES = [
-  'video/mp4;codecs="avc1.42E01E"',
-  "video/mp4",
-  'video/webm;codecs="vp9"',
-  'video/webm;codecs="vp8"',
-  "video/webm",
-];
-
-export function pickVideoMime(): { mime: string; ext: "mp4" | "webm" } {
-  if (typeof MediaRecorder === "undefined") return { mime: "video/webm", ext: "webm" };
-  for (const m of VIDEO_MIME_CANDIDATES) {
-    if (MediaRecorder.isTypeSupported(m)) {
-      return { mime: m, ext: m.includes("mp4") ? "mp4" : "webm" };
-    }
-  }
-  return { mime: "video/webm", ext: "webm" };
-}
-
 /**
- * Render and record an opaque video on an offscreen DOM-attached canvas with even
- * dimensions so animated and static scenes export identically to the preview.
+ * Render and encode an opaque video on a fixed timeline using WebCodecs.
  */
 export async function recordRenderedVideo(options: {
   width: number;
@@ -2019,107 +2008,14 @@ export async function recordRenderedVideo(options: {
   filename: string;
   renderFrame: (ctx: CanvasRenderingContext2D, timeMs: number, width: number, height: number) => void | Promise<void>;
   onProgress?: (p: number) => void;
+  signal?: AbortSignal;
 }): Promise<"mp4" | "webm"> {
-  const { width, height, durationMs, filename, renderFrame, onProgress } = options;
-  const w = Math.max(2, width & ~1);
-  const h = Math.max(2, height & ~1);
-
-  const recCanvas = document.createElement("canvas");
-  recCanvas.width = w;
-  recCanvas.height = h;
-  recCanvas.style.cssText =
-    "position:fixed;left:-99999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;";
-  document.body.appendChild(recCanvas);
-
-  const ctx = recCanvas.getContext("2d", { alpha: false })!;
-  const drawOpaqueFrame = async (tMs: number) => {
-    ctx.fillStyle = "#0b0a09";
-    ctx.fillRect(0, 0, w, h);
-    await renderFrame(ctx, tMs, w, h);
-  };
-
-  try {
-    await drawOpaqueFrame(0);
-    const preferred = pickVideoMime();
-    const candidates = [preferred, { mime: "video/webm;codecs=vp8", ext: "webm" as const }, { mime: "video/webm", ext: "webm" as const }];
-
-    for (const candidate of candidates) {
-      if (typeof MediaRecorder === "undefined") break;
-      if (candidate.mime && !MediaRecorder.isTypeSupported(candidate.mime)) continue;
-
-      const stream = recCanvas.captureStream(30);
-      let recorder: MediaRecorder;
-      try {
-        recorder = new MediaRecorder(stream, {
-          mimeType: candidate.mime,
-          videoBitsPerSecond: 12_000_000,
-        });
-      } catch {
-        stream.getTracks().forEach((t) => t.stop());
-        continue;
-      }
-
-      const chunks: Blob[] = [];
-      let hadError = false;
-      recorder.ondataavailable = (e: BlobEvent) => {
-        if (e.data && e.data.size > 0) chunks.push(e.data);
-      };
-      recorder.onerror = () => {
-        hadError = true;
-      };
-      const stopped = new Promise<void>((resolve) => {
-        recorder.onstop = () => resolve();
-      });
-
-      recorder.start(200);
-      const started = performance.now();
-      let lastDraw = 0;
-
-      await new Promise<void>((resolve) => {
-        const tick = async () => {
-          const now = performance.now();
-          const elapsed = now - started;
-          const p = Math.min(1, elapsed / durationMs);
-          if (now - lastDraw >= 30 || p >= 1) {
-            lastDraw = now;
-            await drawOpaqueFrame(elapsed);
-          }
-          onProgress?.(p);
-          if (p >= 1 || hadError) resolve();
-          else requestAnimationFrame(() => { void tick(); });
-        };
-        void tick();
-      });
-
-      try {
-        if (recorder.state === "recording") {
-          recorder.requestData?.();
-          recorder.stop();
-        }
-      } catch {
-        // ignore stop errors
-      }
-      await stopped;
-      stream.getTracks().forEach((t) => t.stop());
-
-      const totalSize = chunks.reduce((sum, b) => sum + b.size, 0);
-      if (!hadError && totalSize > 0) {
-        downloadFile(
-          new Blob(chunks, { type: candidate.mime.split(";")[0] || `video/${candidate.ext}` }),
-          `${filename}.${candidate.ext}`
-        );
-        return candidate.ext;
-      }
-    }
-    throw new Error("Video recording unsupported in this browser");
-  } finally {
-    recCanvas.remove();
-  }
+  return renderAndExportVideo(options);
 }
 
 /**
- * Record a canvas to a video file (MP4 when the browser supports it, WebM otherwise)
- * using MediaRecorder over canvas.captureStream().
+ * Render a canvas to a video file (MP4 when the browser supports it, WebM otherwise)
+ * using a fixed frame timeline and WebCodecs.
  */
 export async function recordCanvasVideo(
   canvas: HTMLCanvasElement,

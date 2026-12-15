@@ -7,11 +7,14 @@ import type {
   PostFXId,
   PostFXParams,
   RecipePreset,
+  RetroTrackState,
   StudioState,
   StyleCategoryId,
   StyleDefinition,
   TextOverlayLayer,
 } from "./types";
+import { aistudioAssets } from "virtual:aistudio-assets";
+
 
 export const STYLE_CATEGORIES: { id: StyleCategoryId; label: string }[] = [
   { id: "ascii-text", label: "ASCII & TEXT" },
@@ -46,6 +49,10 @@ export const STYLES_CATALOG: StyleDefinition[] = [
 
   // Print & Paper (18)
   { id: "dither", name: "Dither", category: "print-paper", categoryLabel: "Print & Paper", engine: "dither", tags: ["dither", "1bit", "retro", "print"], glyph: "▒", supportsDepth: false, supportsLights: true },
+  { id: "retro-bayer", name: "Retro Bayer", category: "print-paper", categoryLabel: "Print & Paper", engine: "retroman", tags: ["retroman", "dither", "ordered", "bayer", "levels", "retro"], glyph: "▦", isNew: true, supportsDepth: false, supportsLights: true, defaults: { retroAlgorithm: "Bayer 8×8", contrast: 10 } },
+  { id: "retro-floyd", name: "Retro Floyd–Steinberg", category: "print-paper", categoryLabel: "Print & Paper", engine: "retroman", tags: ["retroman", "dither", "error diffusion", "floyd", "steinberg", "levels"], glyph: "▒", isNew: true, supportsDepth: false, supportsLights: true, defaults: { retroAlgorithm: "Floyd–Steinberg", contrast: 10 } },
+  { id: "retro-atkinson", name: "Retro Atkinson", category: "print-paper", categoryLabel: "Print & Paper", engine: "retroman", tags: ["retroman", "dither", "atkinson", "macintosh", "levels"], glyph: "░", isNew: true, supportsDepth: false, supportsLights: true, defaults: { retroAlgorithm: "Atkinson", contrast: 10 } },
+  { id: "retro-halftone", name: "Retro Clustered Dot", category: "print-paper", categoryLabel: "Print & Paper", engine: "retroman", tags: ["retroman", "halftone", "clustered dot", "newspaper", "levels"], glyph: "◌", isNew: true, supportsDepth: false, supportsLights: true, defaults: { retroAlgorithm: "Clustered Dot", retroScale: 3, contrast: 10 } },
   { id: "stippling", name: "Stippling", category: "print-paper", categoryLabel: "Print & Paper", engine: "print", tags: ["stipple", "ink", "dots"], glyph: "·", supportsDepth: false, supportsLights: true },
   { id: "risograph", name: "Risograph", category: "print-paper", categoryLabel: "Print & Paper", engine: "print", tags: ["riso", "zine", "duotone"], glyph: "◈", supportsDepth: false, supportsLights: true },
   { id: "comic", name: "Comic", category: "print-paper", categoryLabel: "Print & Paper", engine: "print", tags: ["comic", "halftone", "ink"], glyph: "💥", supportsDepth: false, supportsLights: true },
@@ -99,6 +106,7 @@ export const STYLES_CATALOG: StyleDefinition[] = [
 
   // Glitch & Signal (10)
   { id: "crt-screen", name: "CRT Screen", category: "glitch-signal", categoryLabel: "Glitch & Signal", engine: "glitch", tags: ["crt", "phosphor", "scanlines"], glyph: "📺", supportsLights: true },
+  { id: "image-track", name: "Image Track", category: "glitch-signal", categoryLabel: "Glitch & Signal", engine: "track", tags: ["blob", "tracking", "boxes", "coordinates", "hud", "vfx", "imagetrack"], glyph: "⌖", isNew: true, supportsDepth: false, supportsLights: false },
   { id: "pixel-sort", name: "Pixel Sort", category: "glitch-signal", categoryLabel: "Glitch & Signal", engine: "glitch", tags: ["sort", "streaks", "melt"], glyph: "⫼" },
   { id: "forensics", name: "Forensics", category: "glitch-signal", categoryLabel: "Glitch & Signal", engine: "glitch", tags: ["edge", "analysis", "ela"], glyph: "⌖" },
   { id: "digital-distortion", name: "Digital Distortion", category: "glitch-signal", categoryLabel: "Glitch & Signal", engine: "glitch", tags: ["corrupt", "blocks", "tear"], glyph: "▓" },
@@ -382,7 +390,44 @@ export const DEFAULT_POST_FX_PARAMS: PostFXParams = {
   fragment: { offset: 25 },
 };
 
+export const RETRO_TRACK_DEFAULTS: RetroTrackState = {
+  retroAlgorithm: "Floyd–Steinberg",
+  retroLevel: 4,
+  retroScale: 3,
+  retroColorDark: "#0b0b0f",
+  retroColorLight: "#f2efe6",
+  trackShowSource: true,
+  trackRangeMin: 55,
+  trackRangeMax: 100,
+  trackInvert: false,
+  trackShape: "Rectangle",
+  trackRegionStyle: "Outline",
+  trackFilterMode: "Count",
+  trackBlobCount: 18,
+  trackBlobSize: 10,
+  trackBoundSize: 100,
+  trackSameSize: false,
+  trackStroke: 1.5,
+  trackConnection: "Nearest",
+  trackConnRate: 60,
+  trackHub: false,
+  trackLineStyle: "Curved",
+  trackDashed: true,
+  trackDashSize: 6,
+  trackGapSize: 5,
+  trackCrazy: 0,
+  trackText: true,
+  trackTextContent: "Position",
+  trackTextPosition: "Above",
+  trackFontSize: 12,
+  trackSeparateColors: true,
+  trackFrameColor: "#3b82f6",
+  trackLineColor: "#ffffff",
+  trackTextColor: "#facc15",
+};
+
 export const DEFAULT_STUDIO_STATE: StudioState = {
+  ...RETRO_TRACK_DEFAULTS,
   styleId: "characters",
   backdropMode: "Blurred Image",
   backdropSoftness: 8,
@@ -507,7 +552,7 @@ export const DEFAULT_RECIPES: RecipePreset[] = [
   { id: "lost-signal", name: "Lost Signal", styleId: "pixel-sort", note: "VHS dropout & RGB tear", accent: "#a78bfa", patch: { contrast: 32, saturation: 120 }, postFX: { glitch: true, scanLines: true, rgbSplit: true } },
 ];
 
-export const LIBRARY_ITEMS: LibraryItem[] = [
+export const CURATED_LIBRARY_ITEMS: LibraryItem[] = [
   { id: "ville-kaisla-garage", title: "Garage Audi R8", kind: "photo", author: "Ville Kaisla", width: 3519, height: 5281, palette: ["#0d1117", "#e2e8f0", "#38bdf8"], recommendedStyleId: "asciiStudio", url: `${import.meta.env.BASE_URL}assets/aistudio/ville-kaisla-HNCSCpWrVJA-unsplash_fe71e6ef.jpg` },
   { id: "bastien-towers", title: "Skyline Towers & Jet", kind: "photo", author: "Bastien Nvs", width: 2098, height: 3038, palette: ["#1e293b", "#14b8a6", "#f8fafc"], recommendedStyleId: "characters", url: `${import.meta.env.BASE_URL}assets/aistudio/bastien-nvs-8WMK8cTY_z0-unsplash_e1bfd3e4.jpg` },
   { id: "samuel-headlight", title: "Burnt Orange Headlight", kind: "photo", author: "Samuel Elias Nadler", width: 4608, height: 3456, palette: ["#1c0f08", "#f97316", "#fbbf24"], recommendedStyleId: "dither", url: `${import.meta.env.BASE_URL}assets/aistudio/samuel-elias-nadler-w8RT-3E61Ys-unsplash_3b7a2231.jpg` },
@@ -522,6 +567,54 @@ export const LIBRARY_ITEMS: LibraryItem[] = [
   { id: "miguel-mini", title: "Classic Mini Grille", kind: "photo", author: "Miguel Sousa", width: 4160, height: 6240, palette: ["#082419", "#10b981", "#e2e8f0"], recommendedStyleId: "chrome", url: `${import.meta.env.BASE_URL}assets/aistudio/miguel-sousa-WxrdnNIJcoE-unsplash_003f01a8.jpg` },
   { id: "sou-portrait", title: "Neon Hair Portrait", kind: "photo", author: "Sou Jest", width: 5504, height: 8256, palette: ["#18181b", "#f97316", "#facc15"], recommendedStyleId: "lego", url: `${import.meta.env.BASE_URL}assets/aistudio/sou-jest-bJUsUrrMqqQ-unsplash_ed85b726.jpg` },
 ];
+
+/**
+ * Full sample library: curated entries above, plus one entry for every other
+ * image file that exists in public/assets/aistudio (scanned by the
+ * `aistudio-assets` Vite plugin, see vite.config.ts).
+ */
+const curatedFiles = new Set(
+  CURATED_LIBRARY_ITEMS.map((item) => decodeURIComponent(item.url.split("/").pop() ?? "").toLowerCase()),
+);
+
+const AUTO_STYLES = ["asciiStudio", "characters", "dither", "halftone", "stippling", "pixel", "risograph", "neon-grid"];
+
+function titleFromFileName(fileName: string): { title: string; author: string } {
+  const base = fileName.replace(/_[0-9a-f]{8}$/i, "").replace(/\.[^.]+$/, "");
+  if (/-unsplash$/i.test(base)) {
+    const parts = base.replace(/-unsplash$/i, "").split("-");
+    // last segment before "-unsplash" is the photo id slug
+    const nameParts = parts.slice(0, -1).filter((p) => !/^[A-Za-z0-9_]{10,}$/.test(p));
+    const author = (nameParts.length ? nameParts : parts.slice(0, 2))
+      .join(" ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    return { title: `${author} Photo`, author };
+  }
+  const words = base
+    .replace(/[_-]+/g, " ")
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  return { title: words || "AI Studio Photo", author: "AI Studio" };
+}
+
+const autoItems: LibraryItem[] = aistudioAssets
+  .filter((asset) => !curatedFiles.has(asset.file.toLowerCase()))
+  .map((asset, idx) => {
+    const { title, author } = titleFromFileName(asset.file);
+    return {
+      id: `auto-${asset.file.replace(/\.[^.]+$/, "").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`,
+      title,
+      kind: "photo" as const,
+      author,
+      width: asset.width || 1600,
+      height: asset.height || 2000,
+      palette: ["#18181b", "#71717a", "#e4e4e7"] as [string, string, string],
+      recommendedStyleId: AUTO_STYLES[idx % AUTO_STYLES.length],
+      url: `${import.meta.env.BASE_URL}assets/aistudio/${encodeURIComponent(asset.file)}`,
+    };
+  });
+
+export const LIBRARY_ITEMS: LibraryItem[] = [...CURATED_LIBRARY_ITEMS, ...autoItems];
 
 export const GENERATIVE_CATEGORIES = [
   "All",

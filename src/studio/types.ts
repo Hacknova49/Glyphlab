@@ -32,7 +32,9 @@ export type StyleEngineGroup =
   | "glitch"
   | "lightColor"
   | "glass"
-  | "material";
+  | "material"
+  | "retroman"
+  | "track";
 
 export interface StyleDefinition {
   id: string;
@@ -150,6 +152,56 @@ export type DitherChroma =
   | "Standard"
   | "Luminance only"
   | "Per-channel R/G/B";
+
+/** Retroman: the four dithering algorithms (each one is also its own style in the catalog). */
+export type RetroAlgorithm = "Bayer 8×8" | "Floyd–Steinberg" | "Atkinson" | "Clustered Dot";
+
+/** ImageTrack (blob tracking) option types */
+export type TrackShape = "Rectangle" | "Circle" | "Diamond" | "Cross";
+export type TrackRegionStyle = "Outline" | "Filled" | "Corners" | "Pixelate" | "Invert";
+export type TrackConnection = "Nearest" | "Chain" | "Random" | "Mesh";
+export type TrackLineStyle = "Straight" | "Curved" | "Snake" | "Lightning";
+export type TrackTextContent = "Position" | "Random" | "Count";
+export type TrackTextPosition = "Center" | "Above" | "Below";
+export type TrackFilterMode = "Count" | "Size";
+
+export interface RetroTrackState {
+  // Retroman (Brightness / Contrast reuse the shared Intensity group)
+  retroAlgorithm: RetroAlgorithm;
+  retroLevel: number; // 2..16 tonal levels
+  retroScale: number; // 1..32 px per dither cell
+  retroColorDark: string;
+  retroColorLight: string;
+  // ImageTrack
+  trackShowSource: boolean;
+  trackRangeMin: number; // 0..100 brightness range that counts as a region
+  trackRangeMax: number; // 0..100
+  trackInvert: boolean;
+  trackShape: TrackShape;
+  trackRegionStyle: TrackRegionStyle;
+  trackFilterMode: TrackFilterMode;
+  trackBlobCount: number; // 1..120 (Count mode)
+  trackBlobSize: number; // 0..100 (Size mode, minimum region size)
+  trackBoundSize: number; // 20..300 %
+  trackSameSize: boolean;
+  trackStroke: number; // 0.5..6
+  trackConnection: TrackConnection;
+  trackConnRate: number; // 0..100
+  trackHub: boolean;
+  trackLineStyle: TrackLineStyle;
+  trackDashed: boolean;
+  trackDashSize: number; // 1..30
+  trackGapSize: number; // 1..30
+  trackCrazy: number; // 0..100
+  trackText: boolean;
+  trackTextContent: TrackTextContent;
+  trackTextPosition: TrackTextPosition;
+  trackFontSize: number; // 6..40
+  trackSeparateColors: boolean;
+  trackFrameColor: string;
+  trackLineColor: string;
+  trackTextColor: string;
+}
 
 export type MosaicTileShape = "Square" | "Wide" | "Tall";
 export type MaskTool = "Freehand" | "Rectangle" | "Ellipse";
@@ -291,7 +343,7 @@ export interface CropState {
   ratio: string;
 }
 
-export interface StudioState {
+export interface StudioState extends RetroTrackState {
   styleId: string;
   // Backdrop
   backdropMode: BackdropMode;

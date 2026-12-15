@@ -35,7 +35,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import "./App.css";
-import "./studio/ascii-magic.css";
+import "./studio/glyphlab.css";
 import TechText from "./Components/TechText.jsx";
 import { StudioWorkspace } from "./studio/StudioWorkspace";
 

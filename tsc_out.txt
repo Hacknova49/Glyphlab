@@ -1,1 +1,20 @@
-0 
+src/studio/catalog.ts(15,32): error TS2307: Cannot find module 'virtual:aistudio-assets' or its corresponding type declarations.
+vite.config.ts(3,16): error TS2307: Cannot find module 'node:fs' or its corresponding type declarations.
+vite.config.ts(4,18): error TS2307: Cannot find module 'node:path' or its corresponding type declarations.
+vite.config.ts(5,31): error TS2307: Cannot find module 'node:url' or its corresponding type declarations.
+vite.config.ts(7,56): error TS2339: Property 'url' does not exist on type 'ImportMeta'.
+vite.config.ts(14,29): error TS2580: Cannot find name 'Buffer'. Do you need to install type definitions for node? Try `npm i --save-dev @types/node`.
+vite.config.ts(68,20): error TS7006: Parameter 'f' implicitly has an 'any' type.
+vite.config.ts(69,18): error TS7006: Parameter 'a' implicitly has an 'any' type.
+vite.config.ts(69,21): error TS7006: Parameter 'b' implicitly has an 'any' type.
+vite.config.ts(71,32): error TS7006: Parameter 'file' implicitly has an 'any' type.
+vite.config.ts(117,29): error TS2769: No overload matches this call.
+  The last overload gave the following error.
+    Argument of type '() => { server: { host: string; port: number; allowedHosts: boolean; }; esbuild: { jsx: string; }; plugins: (Plugin<any> | Plugin<any>[])[]; resolve: { alias: { "@": any; }; }; }' is not assignable to parameter of type 'UserConfigExport'.
+      Type '() => { server: { host: string; port: number; allowedHosts: boolean; }; esbuild: { jsx: string; }; plugins: (Plugin<any> | Plugin<any>[])[]; resolve: { alias: { "@": any; }; }; }' is not assignable to type 'UserConfigFnObject'.
+        Call signature return types '{ server: { host: string; port: number; allowedHosts: boolean; }; esbuild: { jsx: string; }; plugins: (Plugin<any> | Plugin<any>[])[]; resolve: { alias: { "@": any; }; }; }' and 'UserConfig' are incompatible.
+          The types of 'esbuild' are incompatible between these types.
+            Type '{ jsx: string; }' is not assignable to type 'false | ESBuildOptions | undefined'.
+              Type '{ jsx: string; }' is not assignable to type 'ESBuildOptions'.
+                Types of property 'jsx' are incompatible.
+                  Type 'string' is not assignable to type '"transform" | "automatic" | "preserve" | undefined'.

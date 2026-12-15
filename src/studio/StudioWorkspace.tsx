@@ -94,6 +94,7 @@ import {
   ToggleField,
   XYPadField,
 } from "./StudioControls";
+import { ImageTrackControls, RetromanControls } from "./RetroTrackControls";
 import type {
   BackdropMode,
   CharBlendMode,
@@ -252,6 +253,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const [exportScale, setExportScale] = useState<ExportScale>(2);
   const [exportDuration, setExportDuration] = useState<ExportDuration>(4);
   const [exportBusy, setExportBusy] = useState(false);
+  const exportAbortRef = useRef<AbortController | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [infoModal, setInfoModal] = useState<{ title: string; body: string } | null>(null);
@@ -515,7 +517,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     setActiveLibraryItem(nextItem);
     setSourceVersion((v) => v + 1);
     selectStyle(nextItem.recommendedStyleId);
-    setToast(`Inspired: ${nextItem.title} · ${getStyleById(nextItem.recommendedStyleId).name}`);
+    setToast(`Inspired: ${nextItem.title} Â· ${getStyleById(nextItem.recommendedStyleId).name}`);
   };
 
   const handleRestyle = () => {
@@ -570,6 +572,8 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     if (!main || exportBusy) return;
     setExportBusy(true);
     setExportOpen(false);
+    const abortController = exportFormat === "MP4" ? new AbortController() : null;
+    exportAbortRef.current = abortController;
     const durationMs = exportDuration * 1000;
     const baseName = `glyphlab-${state.styleId}`;
     const src = getActiveSource();
@@ -595,7 +599,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         const expCtx = exp.getContext("2d", { willReadFrequently: true })!;
         const wasPlaying = videoEl ? !videoEl.paused : false;
         if (videoEl) videoEl.pause();
-        setToast("Rendering GIF · 0%");
+        setToast("Rendering GIF Â· 0%");
         let staticPrepared = false;
 
         await encodeGif(
@@ -621,7 +625,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             return expCtx.getImageData(0, 0, w, h).data;
           },
           `${baseName}.gif`,
-          (p) => setToast(`Rendering GIF · ${Math.round(p * 100)}%`)
+          (p) => setToast(`Rendering GIF Â· ${Math.round(p * 100)}%`)
         );
         if (videoEl && wasPlaying) videoEl.play().catch(() => undefined);
         setToast(`Exported GIF (${frameCount} frames, ${exportDuration}s)`);
@@ -634,7 +638,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         const wasPaused = videoEl ? videoEl.paused : false;
         if (videoEl && wasPaused) videoEl.play().catch(() => undefined);
 
-        setToast("Recording video · 0%");
+        setToast("Rendering video Â· 0%");
         const ext = await recordRenderedVideo({
           width: recW,
           height: recH,
@@ -651,19 +655,25 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             ctx.imageSmoothingEnabled = true;
             ctx.drawImage(frameCanvas, 0, 0, w, h);
           },
-          onProgress: (p) => setToast(`Recording video · ${Math.round(p * 100)}%`),
+          onProgress: (p) => setToast(`Rendering video Â· ${Math.round(p * 100)}%`),
+          signal: abortController?.signal,
         });
         if (videoEl && wasPaused) videoEl.pause();
         if (ext === "mp4") {
           setToast(`Exported MP4 (${exportDuration}s)`);
         } else {
-          setToast("MP4 unsupported here — exported WebM instead.");
+          setToast("MP4 unsupported here â€” exported WebM instead.");
         }
       }
     } catch (err) {
       console.error("Animated export failed:", err);
-      setToast("Animated export failed.");
+      setToast(
+        err instanceof DOMException && err.name === "AbortError"
+          ? "Video export canceled."
+          : "Animated export failed."
+      );
     } finally {
+      exportAbortRef.current = null;
       setExportBusy(false);
     }
   };
@@ -783,7 +793,11 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     const engineLabel =
       activeStyle.engine === "dither"
         ? "Dither Engine"
-        : activeStyle.engine === "voxel"
+        : activeStyle.engine === "retroman"
+          ? "Retroman"
+          : activeStyle.engine === "track"
+            ? "Image Track"
+            : activeStyle.engine === "voxel"
           ? "Voxel"
           : activeStyle.engine === "mosaic"
             ? "Mosaic"
@@ -878,15 +892,15 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
       : activeLibraryItem.title.toUpperCase();
 
   return (
-    <div className="am-app am-studio-shell">
+    <div className="gl-app gl-studio-shell">
       {/* Hidden media loaders */}
-      <input ref={fileInputRef} type="file" accept="image/*,video/*" className="am-sr-hidden" onChange={handleFileInput} />
+      <input ref={fileInputRef} type="file" accept="image/*,video/*" className="gl-sr-hidden" onChange={handleFileInput} />
       {uploadedUrl && !uploadedIsVideo && (
         <img
           ref={uploadedImgRef}
           src={uploadedUrl}
           alt=""
-          className="am-sr-hidden"
+          className="gl-sr-hidden"
           onLoad={() => setSourceVersion((v) => v + 1)}
         />
       )}
@@ -898,23 +912,23 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
           loop
           autoPlay
           playsInline
-          className="am-sr-hidden"
+          className="gl-sr-hidden"
           onLoadedData={() => setSourceVersion((v) => v + 1)}
         />
       )}
 
       {/* TOP NAVBAR */}
       <header className="spatial-navbar">
-        <div className="am-nav-left">
-          <button type="button" className="am-brand" onClick={() => navigate("/")}>
+        <div className="gl-nav-left">
+          <button type="button" className="gl-brand" onClick={() => navigate("/")}>
             <span>GlyphLab</span>
           </button>
-          <div className="am-mode-tabs" role="tablist" aria-label="Workspace">
+          <div className="gl-mode-tabs" role="tablist" aria-label="Workspace">
             <button
               type="button"
               role="tab"
               aria-selected={workspaceMode === "studio"}
-              className="am-mode-tab active"
+              className="gl-mode-tab active"
               onClick={() => switchWorkspace("studio")}
             >
               Studio
@@ -923,7 +937,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
               type="button"
               role="tab"
               aria-selected={false}
-              className="am-mode-tab"
+              className="gl-mode-tab"
               onClick={() => switchWorkspace("flow")}
             >
               Flow
@@ -931,23 +945,23 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
           </div>
         </div>
 
-        <div className="am-nav-center">
-          <div className="am-tool-group">
-            <button type="button" className="am-nav-btn" aria-label="Zoom out" title="Zoom out" onClick={() => setZoom((z) => Math.max(25, z - 25))}>
+        <div className="gl-nav-center">
+          <div className="gl-tool-group">
+            <button type="button" className="gl-nav-btn" aria-label="Zoom out" title="Zoom out" onClick={() => setZoom((z) => Math.max(25, z - 25))}>
               <ZoomOut size={14} />
             </button>
-            <button type="button" className="am-nav-zoom-readout" title="Reset zoom" onClick={() => setZoom(100)}>
+            <button type="button" className="gl-nav-zoom-readout" title="Reset zoom" onClick={() => setZoom(100)}>
               {zoom === 100 ? "FIT 100%" : `${zoom}%`}
             </button>
-            <button type="button" className="am-nav-btn" aria-label="Zoom in" title="Zoom in" onClick={() => setZoom((z) => Math.min(300, z + 25))}>
+            <button type="button" className="gl-nav-btn" aria-label="Zoom in" title="Zoom in" onClick={() => setZoom((z) => Math.min(300, z + 25))}>
               <ZoomIn size={14} />
             </button>
           </div>
-          <span className="am-nav-sep" />
-          <div className="am-tool-group">
+          <span className="gl-nav-sep" />
+          <div className="gl-tool-group">
             <button
               type="button"
-              className="am-nav-btn"
+              className="gl-nav-btn"
               aria-label="Crop"
               title="Crop & Rotate"
               onClick={() => {
@@ -959,7 +973,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             </button>
             <button
               type="button"
-              className={`am-nav-btn ${compareMode ? "active" : ""}`}
+              className={`gl-nav-btn ${compareMode ? "active" : ""}`}
               aria-label="Compare before and after"
               aria-pressed={compareMode}
               title="Compare before and after"
@@ -969,7 +983,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             </button>
             <button
               type="button"
-              className="am-nav-btn"
+              className="gl-nav-btn"
               aria-label="Undo"
               title="Undo"
               disabled={history.length === 0}
@@ -979,7 +993,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             </button>
             <button
               type="button"
-              className="am-nav-btn"
+              className="gl-nav-btn"
               aria-label="Redo"
               title="Redo"
               disabled={redoStack.length === 0}
@@ -987,45 +1001,45 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             >
               <Redo2 size={14} />
             </button>
-            <button type="button" className="am-nav-btn" aria-label="Add text" title="Add text" onClick={handleAddText}>
+            <button type="button" className="gl-nav-btn" aria-label="Add text" title="Add text" onClick={handleAddText}>
               <Type size={14} />
             </button>
           </div>
-          <span className="am-nav-sep" />
-          <div className="am-tool-group">
+          <span className="gl-nav-sep" />
+          <div className="gl-tool-group">
             <button
               type="button"
-              className={`am-nav-variant-btn ${variantsPanelOpen ? "active" : ""}`}
+              className={`gl-nav-variant-btn ${variantsPanelOpen ? "active" : ""}`}
               aria-pressed={variantsPanelOpen}
               title={variantsPanelOpen ? "Hide variants panel" : "Create & manage variants"}
               onClick={() => setVariantsPanelOpen((open) => !open)}
             >
               <Layers size={13} />
               <span>Variants</span>
-              {variants.length > 0 && <span className="am-nav-variant-count">{variants.length}</span>}
+              {variants.length > 0 && <span className="gl-nav-variant-count">{variants.length}</span>}
             </button>
           </div>
         </div>
 
-        <div className="am-nav-right">
-          <button type="button" className="am-studio-share-btn" onClick={handleShareUrl} title="Copy shareable state URL">
+        <div className="gl-nav-right">
+          <button type="button" className="gl-studio-share-btn" onClick={handleShareUrl} title="Copy shareable state URL">
             Share
           </button>
 
-          <div className="am-export-anchor">
-            <button type="button" className="am-studio-export-btn" onClick={() => setExportOpen((o) => !o)}>
+          <div className="gl-export-anchor">
+            <button type="button" className="gl-studio-export-btn" onClick={() => setExportOpen((o) => !o)}>
               Export
             </button>
             {exportOpen && (
               <div className="export-pop" role="dialog" aria-label="Export options">
                 <div className="export-pop-section">
                   <span className="export-pop-label">FORMAT</span>
-                  <div className="am-export-grid-4">
+                  <div className="gl-export-grid-4">
                     {(["PNG", "JPG", "GIF", "MP4"] as ExportFormat[]).map((fmt) => (
                       <button
                         key={fmt}
                         type="button"
-                        className={`am-exp-opt ${exportFormat === fmt ? "active" : ""}`}
+                        className={`gl-exp-opt ${exportFormat === fmt ? "active" : ""}`}
                         onClick={() => setExportFormat(fmt)}
                       >
                         {fmt}
@@ -1035,12 +1049,12 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 </div>
                 <div className="export-pop-section">
                   <span className="export-pop-label">AS CODE</span>
-                  <div className="am-export-grid-3">
+                  <div className="gl-export-grid-3">
                     {(["Text", "HTML", "SVG", "JSON", "Markdown"] as ExportFormat[]).map((fmt) => (
                       <button
                         key={fmt}
                         type="button"
-                        className={`am-exp-opt ${exportFormat === fmt ? "active" : ""}`}
+                        className={`gl-exp-opt ${exportFormat === fmt ? "active" : ""}`}
                         onClick={() => setExportFormat(fmt)}
                       >
                         {fmt}
@@ -1050,19 +1064,19 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 </div>
                 {(exportFormat === "PNG" || exportFormat === "JPG" || exportFormat === "GIF" || exportFormat === "MP4") && (
                   <div className="export-pop-section">
-                    <div className="am-slider-head">
+                    <div className="gl-slider-head">
                       <span className="export-pop-label">RESOLUTION</span>
-                      <span className="am-readout">{canvasW * exportScale} × {canvasH * exportScale} px</span>
+                      <span className="gl-readout">{canvasW * exportScale} Ã— {canvasH * exportScale} px</span>
                     </div>
-                    <div className="am-export-grid-4">
+                    <div className="gl-export-grid-4">
                       {([1, 2, 3, 4] as ExportScale[]).map((sc) => (
                         <button
                           key={sc}
                           type="button"
-                          className={`am-exp-opt ${exportScale === sc ? "active" : ""}`}
+                          className={`gl-exp-opt ${exportScale === sc ? "active" : ""}`}
                           onClick={() => setExportScale(sc)}
                         >
-                          {sc}×
+                          {sc}Ã—
                         </button>
                       ))}
                     </div>
@@ -1071,12 +1085,12 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 {(exportFormat === "GIF" || exportFormat === "MP4") && (
                   <div className="export-pop-section">
                     <span className="export-pop-label">DURATION</span>
-                    <div className="am-export-grid-3">
+                    <div className="gl-export-grid-3">
                       {([2, 4, 6] as ExportDuration[]).map((dur) => (
                         <button
                           key={dur}
                           type="button"
-                          className={`am-exp-opt ${exportDuration === dur ? "active" : ""}`}
+                          className={`gl-exp-opt ${exportDuration === dur ? "active" : ""}`}
                           onClick={() => setExportDuration(dur)}
                         >
                           {dur}s
@@ -1087,7 +1101,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 )}
                 <button
                   type="button"
-                  className="am-export-cta"
+                  className="gl-export-cta"
                   disabled={exportBusy}
                   onClick={() => {
                     if (!mainCanvasRef.current) return;
@@ -1095,7 +1109,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                       void handleAnimatedExport();
                     } else {
                       exportStudioOutput(mainCanvasRef.current, exportFormat, exportScale, state);
-                      setToast(`Exported ${exportFormat} (${exportScale}×)`);
+                      setToast(`Exported ${exportFormat} (${exportScale}Ã—)`);
                       setExportOpen(false);
                     }
                   }}
@@ -1109,9 +1123,9 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
       </header>
 
       {/* MAIN WORKSPACE */}
-      <div className="am-workspace">
+      <div className="gl-workspace">
         {/* FAR-LEFT VERTICAL ICON RAIL */}
-        <aside className="am-studio-icon-rail" role="tablist" aria-label="Property categories">
+        <aside className="gl-studio-icon-rail" role="tablist" aria-label="Property categories">
           {propertyTabs.map((tab) => {
             const Icon = tab.icon;
             return (
@@ -1122,7 +1136,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 aria-selected={activePropertyTab === tab.id}
                 aria-label={tab.label}
                 title={tab.label}
-                className={`am-studio-rail-btn ${activePropertyTab === tab.id ? "active" : ""}`}
+                className={`gl-studio-rail-btn ${activePropertyTab === tab.id ? "active" : ""}`}
                 onClick={() => {
                   setActivePropertyTab(tab.id);
                   if (tab.id !== "PostFX") setOpenPostFXPopover(null);
@@ -1137,15 +1151,15 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
 
         {/* LEFT VARIANTS COLUMN (shown only when user opens/creates variants) */}
         {variantsPanelOpen && (
-          <aside className="am-variants-col" aria-label="Variants">
-            <div className="am-variants-head">
-              <div className="am-variants-head-left">
-                <span className="am-variants-title">Variants</span>
-                <span className="am-variants-count">{String(variants.length).padStart(2, "0")}</span>
+          <aside className="gl-variants-col" aria-label="Variants">
+            <div className="gl-variants-head">
+              <div className="gl-variants-head-left">
+                <span className="gl-variants-title">Variants</span>
+                <span className="gl-variants-count">{String(variants.length).padStart(2, "0")}</span>
               </div>
               <button
                 type="button"
-                className="am-variants-close"
+                className="gl-variants-close"
                 aria-label="Close variants panel"
                 onClick={() => setVariantsPanelOpen(false)}
               >
@@ -1154,7 +1168,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             </div>
 
             <form
-              className="am-variant-creator"
+              className="gl-variant-creator"
               onSubmit={(e) => {
                 e.preventDefault();
                 createVariant();
@@ -1162,46 +1176,46 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             >
               <input
                 type="text"
-                className="am-variant-input"
+                className="gl-variant-input"
                 placeholder={`Variant ${String(variants.length + 1).padStart(2, "0")}`}
                 value={variantNameInput}
                 onChange={(e) => setVariantNameInput(e.target.value)}
                 aria-label="New variant name"
               />
-              <button type="submit" className="am-variant-create-btn" title="Snapshot current look as variant">
+              <button type="submit" className="gl-variant-create-btn" title="Snapshot current look as variant">
                 <Plus size={13} />
                 <span>Create</span>
               </button>
             </form>
 
             {variants.length === 0 ? (
-              <div className="am-variants-empty">
+              <div className="gl-variants-empty">
                 <Layers size={18} />
                 <strong>No variants yet</strong>
                 <p>Snapshot your current look to save and compare variations.</p>
               </div>
             ) : (
-              <div className="am-variants-list">
+              <div className="gl-variants-list">
                 {variants.map((variant) => (
-                  <div key={variant.id} className={`am-variant-item ${activeVariantId === variant.id ? "active" : ""}`}>
+                  <div key={variant.id} className={`gl-variant-item ${activeVariantId === variant.id ? "active" : ""}`}>
                     <button
                       type="button"
                       title={`Apply ${variant.label}`}
                       aria-label={`Apply variant: ${variant.label}`}
-                      className={`am-variant-card ${activeVariantId === variant.id ? "active" : ""}`}
+                      className={`gl-variant-card ${activeVariantId === variant.id ? "active" : ""}`}
                       onClick={() => applyVariant(variant)}
                     >
                       {variant.thumb ? (
                         <img src={variant.thumb} alt={variant.label} />
                       ) : (
-                        <div className="am-variant-placeholder" />
+                        <div className="gl-variant-placeholder" />
                       )}
                     </button>
-                    <div className="am-variant-foot">
+                    <div className="gl-variant-foot">
                       {editingVariantId === variant.id ? (
                         <input
                           type="text"
-                          className="am-variant-rename-input"
+                          className="gl-variant-rename-input"
                           autoFocus
                           value={editingVariantLabel}
                           onChange={(e) => setEditingVariantLabel(e.target.value)}
@@ -1216,20 +1230,20 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                         />
                       ) : (
                         <div
-                          className="am-variant-meta"
+                          className="gl-variant-meta"
                           onDoubleClick={() => {
                             setEditingVariantId(variant.id);
                             setEditingVariantLabel(variant.label);
                           }}
                         >
-                          <span className="am-variant-name" title={variant.label}>{variant.label}</span>
-                          <span className="am-variant-style">{variant.styleName}</span>
+                          <span className="gl-variant-name" title={variant.label}>{variant.label}</span>
+                          <span className="gl-variant-style">{variant.styleName}</span>
                         </div>
                       )}
-                      <div className="am-variant-actions">
+                      <div className="gl-variant-actions">
                         <button
                           type="button"
-                          className="am-variant-icon-btn"
+                          className="gl-variant-icon-btn"
                           title="Update variant with current canvas"
                           aria-label={`Update ${variant.label}`}
                           onClick={() => updateVariantFromCurrent(variant.id)}
@@ -1238,7 +1252,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                         </button>
                         <button
                           type="button"
-                          className="am-variant-icon-btn"
+                          className="gl-variant-icon-btn"
                           title="Rename variant"
                           aria-label={`Rename ${variant.label}`}
                           onClick={() => {
@@ -1250,7 +1264,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                         </button>
                         <button
                           type="button"
-                          className="am-variant-icon-btn danger"
+                          className="gl-variant-icon-btn danger"
                           title="Delete variant"
                           aria-label={`Delete ${variant.label}`}
                           onClick={() => deleteVariant(variant.id)}
@@ -1267,80 +1281,80 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         )}
 
         {/* CENTER CANVAS STAGE */}
-        <main ref={stageRef} className="am-stage">
+        <main ref={stageRef} className="gl-stage">
           {!visualizeOpen && (
-            <div className="am-stage-meta">
-              <span>{activeStyleMeta} · {state.fontSize} PT · {zoom}%</span>
+            <div className="gl-stage-meta">
+              <span>{activeStyleMeta} Â· {state.fontSize} PT Â· {zoom}%</span>
               <span>{activeRightMeta}</span>
             </div>
           )}
           {visualizeOpen ? (
             /* VISUALIZE 47-MOCKUP GALLERY */
-            <div className="am-visualize-view">
-              <div className="am-visualize-head">
+            <div className="gl-visualize-view">
+              <div className="gl-visualize-head">
                 <div>
                   <h2>Visualize ({VISUALIZE_MOCKUPS.length} mockups)</h2>
                   <p>Preview your live {activeStyle.name} artwork in real-world layouts</p>
                 </div>
-                <div className="am-pill-row">
+                <div className="gl-pill-row">
                   {["All", "Website", "Product", "Mobile", "Social", "Print", "In the world"].map((cat) => (
                     <button
                       key={cat}
                       type="button"
-                      className={`am-pill ${visualizeCategory === cat ? "active" : ""}`}
+                      className={`gl-pill ${visualizeCategory === cat ? "active" : ""}`}
                       onClick={() => setVisualizeCategory(cat)}
                     >
                       {cat}
                     </button>
                   ))}
                 </div>
-                <button type="button" className="am-cta-btn" onClick={() => setVisualizeOpen(false)}>
+                <button type="button" className="gl-cta-btn" onClick={() => setVisualizeOpen(false)}>
                   <ChevronLeft size={14} /> Back to editor
                 </button>
               </div>
-              <div className="am-visualize-body">
-                <div className="am-visualize-stage">
+              <div className="gl-visualize-body">
+                <div className="gl-visualize-stage">
                   {(() => {
                     const m = VISUALIZE_MOCKUPS.find((x) => x.id === selectedMockupId) ?? VISUALIZE_MOCKUPS[0];
                     const dataUrl = mainCanvasRef.current?.toDataURL("image/png") ?? sourcePreviewUrl;
                     return (
-                      <div className="am-mockup-frame">
-                        <div className="am-mockup-meta">
+                      <div className="gl-mockup-frame">
+                        <div className="gl-mockup-meta">
                           <span>{m.num} / {m.name}</span>
                           <span>{m.dims}</span>
                         </div>
-                        <div className={`am-mockup-surface cat-${m.category.toLowerCase().replace(/\s+/g, "-")}`} style={{ aspectRatio: m.aspect }}>
+                        <div className={`gl-mockup-surface cat-${m.category.toLowerCase().replace(/\s+/g, "-")}`} style={{ aspectRatio: m.aspect }}>
                           <img src={dataUrl} alt={m.name} />
                         </div>
                       </div>
                     );
                   })()}
                 </div>
-                <div className="am-visualize-grid">
+                <div className="gl-visualize-grid">
                   {VISUALIZE_MOCKUPS.filter((m) => visualizeCategory === "All" || m.category === visualizeCategory).map((m) => (
                     <button
                       key={m.id}
                       type="button"
-                      className={`am-mockup-thumb ${selectedMockupId === m.id ? "active" : ""}`}
+                      className={`gl-mockup-thumb ${selectedMockupId === m.id ? "active" : ""}`}
                       onClick={() => setSelectedMockupId(m.id)}
                     >
-                      <span className="am-mockup-num">{m.num}</span>
+                      <span className="gl-mockup-num">{m.num}</span>
                       <strong>{m.name}</strong>
-                      <small>{m.category} · {m.dims}</small>
+                      <small>{m.category} Â· {m.dims}</small>
                     </button>
                   ))}
                 </div>
               </div>
             </div>
           ) : (
-            <div className="am-canvas-viewport">
+            <div className="gl-canvas-viewport">
               <div
-                className="am-canvas-frame"
+                className="gl-canvas-frame"
                 style={{ transform: `scale(${zoom / 100})` }}
               >
                 <canvas
                   ref={mainCanvasRef}
-                  className={`am-main-canvas ${activePropertyTab === "Mask" && state.maskEnabled ? "is-mask-cursor" : ""}`}
+                  className={`gl-main-canvas ${activePropertyTab === "Mask" && state.maskEnabled ? "is-mask-cursor" : ""}`}
                   onPointerDown={handleCanvasPointerDown}
                   onPointerMove={handleCanvasPointerMove}
                   onPointerUp={handleCanvasPointerUp}
@@ -1360,7 +1374,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     onPointerLeave={() => { compareDraggingRef.current = false; }}
                   >
                     <div className="compare-before-clip" style={{ clipPath: `inset(0 ${100 - compareSplit}% 0 0)` }}>
-                      <canvas ref={beforeCanvasRef} className="am-main-canvas" />
+                      <canvas ref={beforeCanvasRef} className="gl-main-canvas" />
                     </div>
                     <span className="compare-overlay__chip compare-overlay__chip--before">BEFORE</span>
                     <button type="button" className="compare-overlay__exit" onClick={() => setCompareMode(false)}>
@@ -1375,7 +1389,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                         e.currentTarget.setPointerCapture(e.pointerId);
                       }}
                     >
-                      <div className="compare-handle">‹ ›</div>
+                      <div className="compare-handle">â€¹ â€º</div>
                     </div>
                   </div>
                 )}
@@ -1383,7 +1397,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 {/* Interactive Text Bounding Box & 8 Resize Handles */}
                 {activeTextLayer && activeTextLayer.enabled && activePropertyTab === "Text" && (
                   <div
-                    className="am-text-bbox"
+                    className="gl-text-bbox"
                     style={{
                       left: `${activeTextLayer.x}%`,
                       top: `${activeTextLayer.y}%`,
@@ -1426,7 +1440,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                       <span
                         key={h}
                         data-handle={h}
-                        className={`am-bbox-handle h-${h}`}
+                        className={`gl-bbox-handle h-${h}`}
                         onPointerDown={(e) => {
                           e.stopPropagation();
                           const startY = e.clientY;
@@ -1453,22 +1467,22 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
           {/* BOTTOM FLOATING ACTION BAR */}
           {!visualizeOpen && (
             <nav className="action-bar" aria-label="Primary actions">
-              <button type="button" className="am-action-btn" title="Upload, or drop a file here" onClick={() => fileInputRef.current?.click()}>
+              <button type="button" className="gl-action-btn" title="Upload, or drop a file here" onClick={() => fileInputRef.current?.click()}>
                 <span>Upload</span>
               </button>
-              <button type="button" className="am-action-btn" title="New image, new look" onClick={handleInspire}>
+              <button type="button" className="gl-action-btn" title="New image, new look" onClick={handleInspire}>
                 <span>Inspire</span>
               </button>
-              <button type="button" className="am-action-btn is-pill-active" title="Same image, next look" onClick={handleRestyle}>
+              <button type="button" className="gl-action-btn is-pill-active" title="Same image, next look" onClick={handleRestyle}>
                 <span>Restyle</span>
               </button>
-              <button type="button" className="am-action-btn" title="Same look, next background" onClick={handleShuffle}>
+              <button type="button" className="gl-action-btn" title="Same look, next background" onClick={handleShuffle}>
                 <span>Shuffle</span>
               </button>
-              <button type="button" className="am-action-btn" title="Open media library" onClick={() => setLibraryOpen(true)}>
+              <button type="button" className="gl-action-btn" title="Open media library" onClick={() => setLibraryOpen(true)}>
                 <span>Library</span>
               </button>
-              <button type="button" className="am-action-btn" title="Preview in mockups" onClick={() => setVisualizeOpen(true)}>
+              <button type="button" className="gl-action-btn" title="Preview in mockups" onClick={() => setVisualizeOpen(true)}>
                 <span>Visualize</span>
               </button>
             </nav>
@@ -1477,22 +1491,22 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
 
         {/* RIGHT PROPERTIES DOCK */}
         {rightCollapsed ? (
-          <div className="am-rail-collapsed-bar right">
-            <button type="button" className="am-icon-btn" title="Expand properties" aria-label="Expand properties" onClick={() => setRightCollapsed(false)}>
+          <div className="gl-rail-collapsed-bar right">
+            <button type="button" className="gl-icon-btn" title="Expand properties" aria-label="Expand properties" onClick={() => setRightCollapsed(false)}>
               <ChevronLeft size={15} />
             </button>
           </div>
         ) : (
-          <aside className="am-right-dock" aria-label="Properties">
+          <aside className="gl-right-dock" aria-label="Properties">
             {/* Properties Body */}
-            <div className="am-dock-main">
-              <div className="am-dock-head">
-                <span className="am-dock-title">
+            <div className="gl-dock-main">
+              <div className="gl-dock-head">
+                <span className="gl-dock-title">
                   {propertyTabs.find((t) => t.id === activePropertyTab)?.label ?? "Characters"}
                 </span>
-                <div className="am-dock-head-right">
+                <div className="gl-dock-head-right">
                   <select
-                    className="am-style-switcher"
+                    className="gl-style-switcher"
                     aria-label="Quick switch style"
                     value={state.styleId}
                     onChange={(e) => selectStyle(e.target.value)}
@@ -1503,7 +1517,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                   </select>
                   <button
                     type="button"
-                    className="am-icon-btn"
+                    className="gl-icon-btn"
                     aria-label="Collapse properties"
                     title="Collapse properties"
                     onClick={() => { setRightCollapsed(true); setOpenPostFXPopover(null); }}
@@ -1513,9 +1527,9 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 </div>
               </div>
 
-              <div className="am-dock-scroll">
+              <div className="gl-dock-scroll">
                 {(activePropertyTab === "Engine" || activePropertyTab === "Color") && (
-                  <div className="am-tone-curve" aria-hidden="true">
+                  <div className="gl-tone-curve" aria-hidden="true">
                     <svg viewBox="0 0 256 64" preserveAspectRatio="none">
                       <path d={toneCurvePaths.secondary} fill="rgba(201, 164, 92, 0.24)" />
                       <path d={toneCurvePaths.primary} fill="rgba(201, 164, 92, 0.42)" />
@@ -1526,8 +1540,8 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 {activePropertyTab === "Engine" && (
                   <>
                     {/* Shared Backdrop Group */}
-                    <div className="am-prop-section">
-                      <div className="am-section-title">/ BACKDROP</div>
+                    <div className="gl-prop-section">
+                      <div className="gl-section-title">/ BACKDROP</div>
                       <SelectField
                         label="Mode"
                         value={state.backdropMode}
@@ -1553,7 +1567,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     </div>
 
                     {/* Style-Specific Engine Controls */}
-                    <div className="am-prop-section">
+                    <div className="gl-prop-section">
                       {(activeStyle.engine === "characters" || activeStyle.engine === "asciiStudio" || activeStyle.engine === "keycap") && (
                         <>
                           <SliderField label="Font Size" value={state.fontSize} min={3} max={80} onChange={(v) => commitState((p) => ({ ...p, fontSize: v }))} />
@@ -1569,11 +1583,11 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                               }))
                             }
                           />
-                          <div className="am-inline-field">
-                            <span className="am-label">Chars</span>
+                          <div className="gl-inline-field">
+                            <span className="gl-label">Chars</span>
                             <input
                               type="text"
-                              className="am-text-input mono"
+                              className="gl-text-input mono"
                               aria-label="Custom characters"
                               value={state.customChars}
                               onChange={(e) => commitState((p) => ({ ...p, customChars: e.target.value }))}
@@ -1622,12 +1636,12 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                             options={DITHER_PALETTES}
                             onChange={(v) => commitState((p) => ({ ...p, ditherPalette: v as StudioState["ditherPalette"] }))}
                           />
-                          {state.ditherPalette === "Custom palette…" && (
-                            <div className="am-inline-field">
-                              <span className="am-label">Hex List</span>
+                          {state.ditherPalette === "Custom paletteâ€¦" && (
+                            <div className="gl-inline-field">
+                              <span className="gl-label">Hex List</span>
                               <input
                                 type="text"
-                                className="am-text-input mono"
+                                className="gl-text-input mono"
                                 value={state.customPaletteHex}
                                 onChange={(e) => commitState((p) => ({ ...p, customPaletteHex: e.target.value }))}
                               />
@@ -1644,6 +1658,20 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                           <SliderField label="Contrast" value={state.ditherContrast} min={20} max={200} onChange={(v) => commitState((p) => ({ ...p, ditherContrast: v }))} />
                           <SliderField label="Threshold" value={state.ditherThreshold} min={0} max={100} onChange={(v) => commitState((p) => ({ ...p, ditherThreshold: v }))} />
                         </>
+                      )}
+
+                      {activeStyle.engine === "retroman" && (
+                        <RetromanControls
+                          state={state}
+                          patch={(patch) => commitState((p) => ({ ...p, ...patch }))}
+                        />
+                      )}
+
+                      {activeStyle.engine === "track" && (
+                        <ImageTrackControls
+                          state={state}
+                          patch={(patch) => commitState((p) => ({ ...p, ...patch }))}
+                        />
                       )}
 
                       {activeStyle.engine === "voxel" && (
@@ -1679,7 +1707,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                         <SliderField label="Pixel Size" value={state.cellSize} min={3} max={48} onChange={(v) => commitState((p) => ({ ...p, cellSize: v }))} />
                       )}
 
-                      {!["characters", "asciiStudio", "keycap", "disco", "dither", "voxel", "mosaic", "lego", "pixel"].includes(activeStyle.engine) && (
+                      {!["characters", "asciiStudio", "keycap", "disco", "dither", "retroman", "track", "voxel", "mosaic", "lego", "pixel"].includes(activeStyle.engine) && (
                         <>
                           <SliderField label="Scale" value={state.styleScale} min={3} max={48} onChange={(v) => commitState((p) => ({ ...p, styleScale: v }))} />
                           <SliderField label="Intensity" value={state.styleIntensity} min={0} max={100} suffix="%" onChange={(v) => commitState((p) => ({ ...p, styleIntensity: v }))} />
@@ -1689,8 +1717,8 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     </div>
 
                     {/* Shared Intensity Group */}
-                    <div className="am-prop-section">
-                      <div className="am-section-title">/ INTENSITY</div>
+                    <div className="gl-prop-section">
+                      <div className="gl-section-title">/ INTENSITY</div>
                       <SliderField label="Coverage" value={state.coverage} min={0} max={100} suffix="%" onChange={(v) => commitState((p) => ({ ...p, coverage: v }))} />
                       <SliderField label="Hide shadows" value={state.hideShadows} min={0} max={60} suffix="%" onChange={(v) => commitState((p) => ({ ...p, hideShadows: v }))} />
                       <SliderField label="Brightness" value={state.brightness} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, brightness: v }))} />
@@ -1698,8 +1726,8 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     </div>
 
                     {/* Shared Blur Group */}
-                    <div className="am-prop-section">
-                      <div className="am-section-title">/ BLUR</div>
+                    <div className="gl-prop-section">
+                      <div className="gl-section-title">/ BLUR</div>
                       <SelectField
                         label="Type"
                         value={state.blurType}
@@ -1714,11 +1742,11 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 )}
 
                 {activePropertyTab === "Depth" && (
-                  <div className="am-prop-section">
+                  <div className="gl-prop-section">
                     {!depthNoticeDismissed && (
-                      <div className="am-notice-card">
+                      <div className="gl-notice-card">
                         <p>Heavy effect. Estimates local depth from image luminance for parallax & horizon fog.</p>
-                        <button type="button" aria-label="Dismiss notice" onClick={() => setDepthNoticeDismissed(true)}>✕</button>
+                        <button type="button" aria-label="Dismiss notice" onClick={() => setDepthNoticeDismissed(true)}>âœ•</button>
                       </div>
                     )}
                     <ToggleField label="Depth Effects" checked={state.depthEnabled} onChange={(v) => commitState((p) => ({ ...p, depthEnabled: v }))} />
@@ -1729,7 +1757,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 )}
 
                 {activePropertyTab === "Animation" && (
-                  <div className="am-prop-section">
+                  <div className="gl-prop-section">
                     <ToggleField label="Animated" checked={state.animationEnabled} onChange={(v) => commitState((p) => ({ ...p, animationEnabled: v }))} />
                     {state.animationEnabled && (
                       <>
@@ -1739,7 +1767,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                           options={["Signature", "Shimmer"]}
                           onChange={(v) => commitState((p) => ({ ...p, animationType: v as StudioState["animationType"] }))}
                         />
-                        <SliderField label="Speed" value={state.animationSpeed} min={0} max={7} step={1} suffix="×" onChange={(v) => commitState((p) => ({ ...p, animationSpeed: v }))} />
+                        <SliderField label="Speed" value={state.animationSpeed} min={0} max={7} step={1} suffix="Ã—" onChange={(v) => commitState((p) => ({ ...p, animationSpeed: v }))} />
                         <SelectField
                           label="Style"
                           value={state.animationStyle}
@@ -1750,12 +1778,12 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                             {
                               label: "Direction",
                               options: [
-                                "Cascade Left → Right",
-                                "Cascade Right → Left",
-                                "Cascade Top → Bottom",
-                                "Cascade Bottom → Top",
-                                "Diagonal ↘",
-                                "Diagonal ↗",
+                                "Cascade Left â†’ Right",
+                                "Cascade Right â†’ Left",
+                                "Cascade Top â†’ Bottom",
+                                "Cascade Bottom â†’ Top",
+                                "Diagonal â†˜",
+                                "Diagonal â†—",
                               ],
                             },
                           ]}
@@ -1769,17 +1797,17 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 )}
 
                 {activePropertyTab === "Lights" && (
-                  <div className="am-prop-section">
+                  <div className="gl-prop-section">
                     <ToggleField label="Enable Lights" checked={state.lightsEnabled} onChange={(v) => commitState((p) => ({ ...p, lightsEnabled: v }))} />
                     {state.lightsEnabled && (
                       <>
-                        <div className="am-slider-head">
-                          <span className="am-label">Light Pad</span>
-                          <span className="am-readout">{state.lights.length} / 4</span>
+                        <div className="gl-slider-head">
+                          <span className="gl-label">Light Pad</span>
+                          <span className="gl-readout">{state.lights.length} / 4</span>
                         </div>
                         <div
                           ref={lightPadRef}
-                          className="am-light-pad"
+                          className="gl-light-pad"
                           onClick={(e) => {
                             if (state.lights.length >= 4) return;
                             const rect = e.currentTarget.getBoundingClientRect();
@@ -1797,7 +1825,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                             <button
                               key={l.id}
                               type="button"
-                              className={`am-light-dot ${selectedLightId === l.id ? "active" : ""}`}
+                              className={`gl-light-dot ${selectedLightId === l.id ? "active" : ""}`}
                               style={{ left: `${l.x * 100}%`, top: `${l.y * 100}%`, backgroundColor: l.color }}
                               aria-label="Light source"
                               onClick={(e) => {
@@ -1872,7 +1900,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                                   />
                                   <button
                                     type="button"
-                                    className="am-danger-btn"
+                                    className="gl-danger-btn"
                                     onClick={() => {
                                       commitState((p) => ({
                                         ...p,
@@ -1894,13 +1922,13 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 )}
 
                 {activePropertyTab === "Color" && (
-                  <div className="am-prop-section">
-                    <div className="am-pill-row">
+                  <div className="gl-prop-section">
+                    <div className="gl-pill-row">
                       {COLOR_PRESET_PILLS.map((preset) => (
                         <button
                           key={preset}
                           type="button"
-                          className={`am-pill ${state.colorPreset === preset ? "active" : ""}`}
+                          className={`gl-pill ${state.colorPreset === preset ? "active" : ""}`}
                           onClick={() => commitState((p) => ({ ...p, colorPreset: preset }))}
                         >
                           {preset}
@@ -1923,7 +1951,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     />
                     <SliderField label="Saturation" value={state.saturation} min={0} max={200} suffix="%" onChange={(v) => commitState((p) => ({ ...p, saturation: v }))} />
                     <SliderField label="Vibrance" value={state.vibrance} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, vibrance: v }))} />
-                    <SliderField label="Hue" value={state.hue} min={-180} max={180} suffix="°" onChange={(v) => commitState((p) => ({ ...p, hue: v }))} />
+                    <SliderField label="Hue" value={state.hue} min={-180} max={180} suffix="Â°" onChange={(v) => commitState((p) => ({ ...p, hue: v }))} />
                     <SelectField
                       label="Gradient Map"
                       value={state.gradientMap}
@@ -1936,17 +1964,17 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 )}
 
                 {activePropertyTab === "PostFX" && (
-                  <div className="am-pfx-list">
+                  <div className="gl-pfx-list">
                     {POST_FX_LIST.map((fx) => {
                       const active = Boolean(state.postFXEnabled[fx.id]);
                       return (
                         <div
                           key={fx.id}
-                          className={`am-pfx-row ${active ? "is-on" : ""} ${openPostFXPopover === fx.id ? "is-selected" : ""}`}
+                          className={`gl-pfx-row ${active ? "is-on" : ""} ${openPostFXPopover === fx.id ? "is-selected" : ""}`}
                         >
                           <button
                             type="button"
-                            className="am-pfx-name"
+                            className="gl-pfx-name"
                             onClick={() => {
                               if (!active) {
                                 commitState((p) => ({
@@ -1959,7 +1987,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                           >
                             <span>{fx.label}</span>
                           </button>
-                          <label className="am-switch-wrap">
+                          <label className="gl-switch-wrap">
                             <input
                               type="checkbox"
                               checked={active}
@@ -1974,8 +2002,8 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                                 else if (openPostFXPopover === fx.id) setOpenPostFXPopover(null);
                               }}
                             />
-                            <span className="am-switch-track">
-                              <span className="am-switch-thumb" />
+                            <span className="gl-switch-track">
+                              <span className="gl-switch-thumb" />
                             </span>
                           </label>
                         </div>
@@ -1985,7 +2013,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 )}
 
                 {activePropertyTab === "Mask" && (
-                  <div className="am-prop-section">
+                  <div className="gl-prop-section">
                     <ToggleField label="Enable Mask" checked={state.maskEnabled} onChange={(v) => commitState((p) => ({ ...p, maskEnabled: v }))} />
                     <SelectField
                       label="Tool"
@@ -1998,7 +2026,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     <ToggleField label="Invert Mask" checked={state.maskInvert} onChange={(v) => commitState((p) => ({ ...p, maskInvert: v }))} />
                     <button
                       type="button"
-                      className="am-secondary-btn full"
+                      className="gl-secondary-btn full"
                       onClick={() => {
                         if (maskCanvasRef.current) {
                           maskCanvasRef.current.getContext("2d")?.clearRect(0, 0, maskCanvasRef.current.width, maskCanvasRef.current.height);
@@ -2008,15 +2036,15 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     >
                       Clear Mask
                     </button>
-                    <p className="am-hint">Paint directly on the canvas to mask the effect.</p>
+                    <p className="gl-hint">Paint directly on the canvas to mask the effect.</p>
                   </div>
                 )}
 
                 {activePropertyTab === "Text" && activeTextLayer && (
-                  <div className="am-prop-section">
+                  <div className="gl-prop-section">
                     <ToggleField label="Enable" checked={activeTextLayer.enabled} onChange={(enabled) => updateActiveText({ enabled })} />
                     <textarea
-                      className="am-textarea"
+                      className="gl-textarea"
                       rows={3}
                       aria-label="Text content"
                       value={activeTextLayer.text}
@@ -2028,9 +2056,9 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                       options={FONT_GROUPS.map((g) => ({ label: g.label, options: g.fonts }))}
                       onChange={(font) => updateActiveText({ font })}
                     />
-                    <div className="am-inline-field">
-                      <span className="am-label">Weight</span>
-                      <div className="am-btn-seg">
+                    <div className="gl-inline-field">
+                      <span className="gl-label">Weight</span>
+                      <div className="gl-btn-seg">
                         {(["400", "600", "800"] as const).map((w) => (
                           <button
                             key={w}
@@ -2050,9 +2078,9 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                         </button>
                       </div>
                     </div>
-                    <div className="am-inline-field">
-                      <span className="am-label">Align</span>
-                      <div className="am-btn-seg">
+                    <div className="gl-inline-field">
+                      <span className="gl-label">Align</span>
+                      <div className="gl-btn-seg">
                         {([
                           ["left", AlignLeft],
                           ["center", AlignCenter],
@@ -2082,7 +2110,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                       onChange={(x, y) => updateActiveText({ x, y })}
                     />
 
-                    <div className="am-section-title" style={{ marginTop: 12 }}>/ SHADOW</div>
+                    <div className="gl-section-title" style={{ marginTop: 12 }}>/ SHADOW</div>
                     <ToggleField label="Enable" checked={activeTextLayer.shadowEnabled} onChange={(shadowEnabled) => updateActiveText({ shadowEnabled })} />
                     {activeTextLayer.shadowEnabled && (
                       <>
@@ -2102,7 +2130,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     )}
                     <button
                       type="button"
-                      className="am-danger-btn"
+                      className="gl-danger-btn"
                       onClick={() => {
                         commitState((p) => ({
                           ...p,
@@ -2143,10 +2171,10 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
       </div>
 
       {/* COMPACT / MOBILE BOTTOM BAR (<768px) */}
-      <div className="am-mobile-bar">
-        <div className="am-mobile-strip">
+      <div className="gl-mobile-bar">
+        <div className="gl-mobile-strip">
           <select
-            className="am-select"
+            className="gl-select"
             value={mobileCategory}
             onChange={(e) => setMobileCategory(e.target.value)}
             aria-label="Style category"
@@ -2156,12 +2184,12 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
               <option key={c.id} value={c.label}>{c.label}</option>
             ))}
           </select>
-          <div className="am-mobile-scroll">
+          <div className="gl-mobile-scroll">
             {filteredStyles.slice(0, 24).map((s) => (
               <button
                 key={s.id}
                 type="button"
-                className={`am-mobile-chip ${state.styleId === s.id ? "active" : ""}`}
+                className={`gl-mobile-chip ${state.styleId === s.id ? "active" : ""}`}
                 onClick={() => selectStyle(s.id)}
               >
                 {s.name}
@@ -2169,24 +2197,24 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             ))}
           </div>
         </div>
-        <div className="am-mobile-actions">
+        <div className="gl-mobile-actions">
           <button type="button" onClick={() => fileInputRef.current?.click()}><Upload size={14} /> Upload</button>
           <button type="button" onClick={() => setLibraryOpen(true)}><FolderOpen size={14} /> Library</button>
           <button type="button" onClick={handleInspire}><Sparkles size={14} /> Inspire</button>
-          <button type="button" className="tune" onClick={() => setMobileSheetOpen(true)}>{activeStyle.name} · Tap to tune</button>
+          <button type="button" className="tune" onClick={() => setMobileSheetOpen(true)}>{activeStyle.name} Â· Tap to tune</button>
           <button type="button" className="exp" onClick={() => setExportOpen((o) => !o)}><Download size={14} /> Export</button>
         </div>
       </div>
 
       {/* MOBILE STYLE PARAMETERS BOTTOM SHEET */}
       {mobileSheetOpen && (
-        <div className="am-modal-backdrop" onClick={() => setMobileSheetOpen(false)}>
-          <div className="am-mobile-sheet" onClick={(e) => e.stopPropagation()}>
-            <div className="am-modal-head">
-              <strong>Style parameters · {activeStyle.name}</strong>
-              <button type="button" className="am-icon-btn" onClick={() => setMobileSheetOpen(false)}>✕</button>
+        <div className="gl-modal-backdrop" onClick={() => setMobileSheetOpen(false)}>
+          <div className="gl-mobile-sheet" onClick={(e) => e.stopPropagation()}>
+            <div className="gl-modal-head">
+              <strong>Style parameters Â· {activeStyle.name}</strong>
+              <button type="button" className="gl-icon-btn" onClick={() => setMobileSheetOpen(false)}>âœ•</button>
             </div>
-            <p className="am-hint">More controls on desktop (Depth, Lights, Color, Post FX, Mask).</p>
+            <p className="gl-hint">More controls on desktop (Depth, Lights, Color, Post FX, Mask).</p>
             <SliderField label="Font Size" value={state.fontSize} min={3} max={80} onChange={(v) => commitState((p) => ({ ...p, fontSize: v }))} />
             <SliderField label="Coverage" value={state.coverage} min={0} max={100} suffix="%" onChange={(v) => commitState((p) => ({ ...p, coverage: v }))} />
             <SliderField label="Brightness" value={state.brightness} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, brightness: v }))} />
@@ -2197,15 +2225,15 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
 
       {/* CROP & ROTATE MODAL */}
       {cropModalOpen && (
-        <div className="am-modal-backdrop" onClick={() => setCropModalOpen(false)}>
-          <div className="am-modal" role="dialog" aria-label="Crop and Rotate" onClick={(e) => e.stopPropagation()}>
-            <div className="am-modal-head">
+        <div className="gl-modal-backdrop" onClick={() => setCropModalOpen(false)}>
+          <div className="gl-modal" role="dialog" aria-label="Crop and Rotate" onClick={(e) => e.stopPropagation()}>
+            <div className="gl-modal-head">
               <strong>Crop & Rotate</strong>
-              <span className="am-readout">{Math.round(canvasW * tempCrop.w)} × {Math.round(canvasH * tempCrop.h)}</span>
+              <span className="gl-readout">{Math.round(canvasW * tempCrop.w)} Ã— {Math.round(canvasH * tempCrop.h)}</span>
             </div>
-            <div className="am-crop-preview" style={{ backgroundImage: `url(${sourcePreviewUrl})` }}>
+            <div className="gl-crop-preview" style={{ backgroundImage: `url(${sourcePreviewUrl})` }}>
               <div
-                className="am-crop-box"
+                className="gl-crop-box"
                 style={{
                   left: `${tempCrop.x * 100}%`,
                   top: `${tempCrop.y * 100}%`,
@@ -2214,23 +2242,23 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 }}
               />
             </div>
-            <div className="am-crop-controls">
-              <div className="am-tool-group">
+            <div className="gl-crop-controls">
+              <div className="gl-tool-group">
                 <button
                   type="button"
-                  className="am-secondary-btn"
+                  className="gl-secondary-btn"
                   aria-label="Rotate CCW"
                   onClick={() => setTempCrop((c) => ({ ...c, rotation: (c.rotation + 270) % 360 }))}
                 >
-                  <RotateCcw size={14} /> ↺
+                  <RotateCcw size={14} /> â†º
                 </button>
                 <button
                   type="button"
-                  className="am-secondary-btn"
+                  className="gl-secondary-btn"
                   aria-label="Rotate CW"
                   onClick={() => setTempCrop((c) => ({ ...c, rotation: (c.rotation + 90) % 360 }))}
                 >
-                  <RotateCw size={14} /> ↻
+                  <RotateCw size={14} /> â†»
                 </button>
               </div>
               <SelectField
@@ -2260,11 +2288,11 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 }}
               />
             </div>
-            <div className="am-modal-actions">
-              <button type="button" className="am-secondary-btn" onClick={() => setCropModalOpen(false)}>Cancel</button>
+            <div className="gl-modal-actions">
+              <button type="button" className="gl-secondary-btn" onClick={() => setCropModalOpen(false)}>Cancel</button>
               <button
                 type="button"
-                className="am-cta-btn"
+                className="gl-cta-btn"
                 onClick={() => {
                   commitState((p) => ({ ...p, crop: tempCrop }), true);
                   setCropModalOpen(false);
@@ -2279,40 +2307,51 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
 
       {/* LIBRARY MODAL */}
       {libraryOpen && (
-        <div className="am-modal-backdrop" onClick={() => setLibraryOpen(false)}>
-          <div className="am-library-modal" role="dialog" aria-label="Library" onClick={(e) => e.stopPropagation()}>
-            <div className="am-library-head">
-              <div className="am-library-head-title">
-                <strong>Library</strong>
-                <span className="am-library-sub">{LIBRARY_ITEMS.length} sample photos</span>
-              </div>
-              <div className="am-library-head-actions">
-                <button
-                  type="button"
-                  className="am-library-upload-btn"
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  <Upload size={13} />
-                  <span>Upload</span>
-                </button>
-                <button
-                  type="button"
-                  className="am-library-close-btn"
-                  aria-label="Close library"
-                  onClick={() => setLibraryOpen(false)}
-                >
-                  <X size={15} />
-                </button>
-              </div>
+        <div className="gl-modal-backdrop" onClick={() => setLibraryOpen(false)}>
+          <div className="gl-library-modal" role="dialog" aria-label="Library" onClick={(e) => e.stopPropagation()}>
+            <div className="gl-library-head">
+              <h2 className="gl-library-title">My Image Library</h2>
+              <button
+                type="button"
+                className="gl-library-upload-btn"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                Upload
+              </button>
             </div>
-            <div className="am-library-grid">
-              {LIBRARY_ITEMS.map((item) => {
+            
+            <div className="gl-library-search-wrap">
+              <input
+                type="text"
+                placeholder="Search assets"
+                className="gl-library-search-input"
+              />
+            </div>
+            
+            <div className="gl-library-tabs">
+              <button type="button" className="gl-library-tab active">
+                All 14
+              </button>
+              <button type="button" className="gl-library-tab">Team 5</button>
+              <button type="button" className="gl-library-tab">Technicals 6</button>
+              <button type="button" className="gl-library-tab">Videos 3</button>
+            </div>
+            
+            <div className="gl-library-controls">
+              <div className="gl-library-slider">
+                <input type="range" min="100" max="300" defaultValue="150" />
+              </div>
+              <span className="gl-library-view-label">List view</span>
+            </div>
+            
+            <div className="gl-library-grid">
+              {LIBRARY_ITEMS.map((item, idx) => {
                 const isSelected = !uploadedUrl && activeLibraryItem.id === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
-                    className={`am-lib-card ${isSelected ? "active" : ""}`}
+                    className={`gl-lib-card ${isSelected ? "active" : ""}`}
                     onClick={() => {
                       setUploadedUrl(null);
                       setUploadedIsVideo(false);
@@ -2322,30 +2361,63 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                       setToast(`Loaded ${item.title}`);
                     }}
                   >
-                    <img src={item.url} alt={item.title} loading="lazy" />
-                    <div className="am-lib-card-meta">
-                      <strong>{item.title}</strong>
-                      <small>{item.author} · {item.width}×{item.height}</small>
+                    <img 
+                      src={item.url} 
+                      alt={item.title} 
+                      loading={idx < 6 ? "eager" : "lazy"}
+                      decoding="async"
+                    />
+                    <div className="gl-lib-card-overlay">
+                      <span className="gl-lib-card-title">{item.title}</span>
+                      <span className="gl-lib-card-size">{item.width} Ã— {item.height}</span>
                     </div>
                   </button>
                 );
               })}
             </div>
+            
+            {activeLibraryItem && !uploadedUrl && (
+              <div className="gl-library-footer-bar">
+                <div className="gl-library-selected-info">
+                  <strong>{activeLibraryItem.title}</strong>
+                  <span>{activeLibraryItem.width} Ã— {activeLibraryItem.height}</span>
+                </div>
+                <div className="gl-library-footer-actions">
+                  <button
+                    type="button"
+                    className="gl-library-btn-secondary"
+                    onClick={() => setLibraryOpen(false)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className="gl-library-btn-primary"
+                    onClick={() => {
+                      setLibraryOpen(false);
+                      setToast(`Loaded ${activeLibraryItem.title}`);
+                    }}
+                  >
+                    Insert image
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
 
       {/* INFO MODAL */}
       {infoModal && (
-        <div className="am-modal-backdrop" onClick={() => setInfoModal(null)}>
-          <div className="am-modal" role="dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="am-modal-head">
+        <div className="gl-modal-backdrop" onClick={() => setInfoModal(null)}>
+          <div className="gl-modal" role="dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="gl-modal-head">
               <strong>{infoModal.title}</strong>
-              <button type="button" className="am-icon-btn" onClick={() => setInfoModal(null)}>✕</button>
+              <button type="button" className="gl-icon-btn" onClick={() => setInfoModal(null)}>âœ•</button>
             </div>
-            <p className="am-hint" style={{ fontSize: 13, lineHeight: 1.6 }}>{infoModal.body}</p>
-            <div className="am-modal-actions">
-              <button type="button" className="am-cta-btn" onClick={() => setInfoModal(null)}>Close</button>
+            <p className="gl-hint" style={{ fontSize: 13, lineHeight: 1.6 }}>{infoModal.body}</p>
+            <div className="gl-modal-actions">
+              <button type="button" className="gl-cta-btn" onClick={() => setInfoModal(null)}>Close</button>
             </div>
           </div>
         </div>
@@ -2353,9 +2425,21 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
 
       {/* TOAST */}
       {toast && (
-        <div className="am-toast" role="status">
+        <div className="gl-toast" role="status">
           <Check size={14} />
           <span>{toast}</span>
+          {exportBusy && exportFormat === "MP4" && (
+            <button
+              type="button"
+              className="gl-toast-cancel"
+              onClick={() => {
+                exportAbortRef.current?.abort();
+                setToast("Canceling video export...");
+              }}
+            >
+              Cancel
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -2378,18 +2462,18 @@ function StyleCard({
   onToggleFav: () => void;
 }) {
   return (
-    <div className={`am-style-card ${selected ? "selected" : ""}`}>
-      <button type="button" className="am-style-card-btn" onClick={onSelect}>
-        <div className="am-style-thumb-wrap">
-          <img src={thumb} alt={styleDef.name} className="am-style-thumb" loading="lazy" />
-          {styleDef.isNewThisWeek && <span className="am-badge-new">New this week</span>}
-          {styleDef.isNew && !styleDef.isNewThisWeek && <span className="am-badge-new">New</span>}
+    <div className={`gl-style-card ${selected ? "selected" : ""}`}>
+      <button type="button" className="gl-style-card-btn" onClick={onSelect}>
+        <div className="gl-style-thumb-wrap">
+          <img src={thumb} alt={styleDef.name} className="gl-style-thumb" loading="lazy" />
+          {styleDef.isNewThisWeek && <span className="gl-badge-new">New this week</span>}
+          {styleDef.isNew && !styleDef.isNewThisWeek && <span className="gl-badge-new">New</span>}
         </div>
-        <span className="am-style-name">{styleDef.name}</span>
+        <span className="gl-style-name">{styleDef.name}</span>
       </button>
       <button
         type="button"
-        className={`am-fav-btn ${favorited ? "is-fav" : ""}`}
+        className={`gl-fav-btn ${favorited ? "is-fav" : ""}`}
         aria-label={`Favorite ${styleDef.name}`}
         onClick={(e) => {
           e.stopPropagation();

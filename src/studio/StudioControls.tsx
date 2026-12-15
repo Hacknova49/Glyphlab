@@ -24,14 +24,14 @@ export function SliderField({
   const pct = Math.max(0, Math.min(100, ((value - min) / Math.max(0.0001, max - min)) * 100));
   const formatted = step < 1 ? value.toFixed(2) : String(Math.round(value));
   return (
-    <div className={`am-slider-row ${disabled ? "is-disabled" : ""}`}>
-      <div className="am-slider-head">
-        <span className="am-label">{label}</span>
-        <span className="am-readout">{formatted}{suffix}</span>
+    <div className={`gl-slider-row ${disabled ? "is-disabled" : ""}`}>
+      <div className="gl-slider-head">
+        <span className="gl-label">{label}</span>
+        <span className="gl-readout">{formatted}{suffix}</span>
       </div>
       <input
         type="range"
-        className="am-range nodrag nowheel"
+        className="gl-range nodrag nowheel"
         min={min}
         max={max}
         step={step}
@@ -39,7 +39,7 @@ export function SliderField({
         disabled={disabled}
         aria-label={label}
         style={{
-          background: `linear-gradient(90deg, var(--am-range-fill, #c9a45c) ${pct}%, var(--am-range-track, #2c2924) ${pct}%)`,
+          background: `linear-gradient(90deg, var(--gl-range-fill, #c9a45c) ${pct}%, var(--gl-range-track, #2c2924) ${pct}%)`,
         }}
         onChange={(e) => onChange(Number(e.target.value))}
       />
@@ -57,17 +57,17 @@ export function ToggleField({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="am-toggle-row">
-      <span className="am-label">{label}</span>
-      <span className="am-switch-wrap">
+    <label className="gl-toggle-row">
+      <span className="gl-label">{label}</span>
+      <span className="gl-switch-wrap">
         <input
           type="checkbox"
           className="nodrag"
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
         />
-        <span className="am-switch-track">
-          <span className="am-switch-thumb" />
+        <span className="gl-switch-track">
+          <span className="gl-switch-thumb" />
         </span>
       </span>
     </label>
@@ -86,10 +86,10 @@ export function SelectField({
   onChange: (val: string) => void;
 }) {
   return (
-    <div className="am-inline-field">
-      <span className="am-label">{label}</span>
+    <div className="gl-inline-field">
+      <span className="gl-label">{label}</span>
       <select
-        className="am-select nodrag"
+        className="gl-select nodrag"
         aria-label={label}
         value={value}
         onChange={(e) => onChange(e.target.value)}
@@ -121,43 +121,43 @@ export function ColorPickerField({
 }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="am-color-field">
-      <div className="am-inline-field">
-        <span className="am-label">{label}</span>
-        <div className="am-color-trigger-wrap">
+    <div className="gl-color-field">
+      <div className="gl-inline-field">
+        <span className="gl-label">{label}</span>
+        <div className="gl-color-trigger-wrap">
           <button
             type="button"
-            className="am-color-swatch nodrag"
+            className="gl-color-swatch nodrag"
             style={{ backgroundColor: value }}
             aria-label={`${label} color ${value}`}
             onClick={() => setOpen((o) => !o)}
           />
-          <span className="am-readout">{value.replace("#", "").toUpperCase()}</span>
+          <span className="gl-readout">{value.replace("#", "").toUpperCase()}</span>
         </div>
       </div>
       {open && (
-        <div className="am-color-pop nodrag">
-          <div className="am-color-pop-head">
+        <div className="gl-color-pop nodrag">
+          <div className="gl-color-pop-head">
             <input
               type="text"
-              className="am-text-input"
+              className="gl-text-input"
               value={value}
               aria-label={`${label} hex`}
               onChange={(e) => onChange(e.target.value)}
             />
             <input
               type="color"
-              className="am-native-color"
+              className="gl-native-color"
               value={/^#[\da-f]{6}$/i.test(value) ? value : "#ffffff"}
               onChange={(e) => onChange(e.target.value.toUpperCase())}
             />
           </div>
-          <div className="am-color-swatches">
+          <div className="gl-color-swatches">
             {COLOR_TINT_SWATCHES.map((sw) => (
               <button
                 key={sw}
                 type="button"
-                className={`am-swatch-btn ${value.toUpperCase() === sw ? "active" : ""}`}
+                className={`gl-swatch-btn ${value.toUpperCase() === sw ? "active" : ""}`}
                 style={{ backgroundColor: sw }}
                 aria-label={`Select color ${sw}`}
                 onClick={() => {
@@ -199,14 +199,14 @@ export function XYPadField({
   };
 
   return (
-    <div className="am-xy-wrap nodrag">
-      <div className="am-slider-head">
-        <span className="am-label">{label}</span>
-        <span className="am-readout">{Math.round(x)}%, {Math.round(y)}%</span>
+    <div className="gl-xy-wrap nodrag">
+      <div className="gl-slider-head">
+        <span className="gl-label">{label}</span>
+        <span className="gl-readout">{Math.round(x)}%, {Math.round(y)}%</span>
       </div>
       <div
         ref={padRef}
-        className="am-xy-pad"
+        className="gl-xy-pad"
         style={previewDataUrl ? { backgroundImage: `url(${previewDataUrl})` } : undefined}
         onPointerDown={(e) => {
           dragging.current = true;
@@ -223,9 +223,9 @@ export function XYPadField({
           dragging.current = false;
         }}
       >
-        <div className="am-xy-cross-x" style={{ left: `${x}%` }} />
-        <div className="am-xy-cross-y" style={{ top: `${y}%` }} />
-        <div className="am-xy-dot" style={{ left: `${x}%`, top: `${y}%` }} />
+        <div className="gl-xy-cross-x" style={{ left: `${x}%` }} />
+        <div className="gl-xy-cross-y" style={{ top: `${y}%` }} />
+        <div className="gl-xy-dot" style={{ left: `${x}%`, top: `${y}%` }} />
       </div>
     </div>
   );
@@ -250,8 +250,8 @@ export function PostFXPopover({
     <div className="pfx-pop" role="dialog" aria-label={`${label} parameters`}>
       <div className="pfx-pop-head">
         <span>/ {label.toUpperCase()}</span>
-        <button type="button" className="am-icon-btn" aria-label="Close effect settings" onClick={onClose}>
-          ✕
+        <button type="button" className="gl-icon-btn" aria-label="Close effect settings" onClick={onClose}>
+          âœ•
         </button>
       </div>
       <div className="pfx-pop-body">
@@ -293,7 +293,7 @@ export function PostFXPopover({
               onChange={(centerX, centerY) => onUpdate("chromatic", { centerX, centerY })}
             />
             <SliderField label="Offset" value={params.chromatic.offset} min={0} max={25} onChange={(offset) => onUpdate("chromatic", { offset })} />
-            <SliderField label="Angle" value={params.chromatic.angle} min={0} max={360} suffix="°" onChange={(angle) => onUpdate("chromatic", { angle })} />
+            <SliderField label="Angle" value={params.chromatic.angle} min={0} max={360} suffix="Â°" onChange={(angle) => onUpdate("chromatic", { angle })} />
             <SliderField label="Radial" value={params.chromatic.radial} min={0} max={100} onChange={(radial) => onUpdate("chromatic", { radial })} />
           </>
         )}
@@ -370,7 +370,7 @@ export function PostFXPopover({
             <SliderField label="Focus (Zoom)" value={params.blur.focus} min={0} max={100} onChange={(focus) => onUpdate("blur", { focus })} />
             <SliderField label="Near (Progressive)" value={params.blur.near} min={0} max={100} onChange={(near) => onUpdate("blur", { near })} />
             <SliderField label="Far (Progressive)" value={params.blur.far} min={0} max={100} onChange={(far) => onUpdate("blur", { far })} />
-            <SliderField label="Angle (Progressive)" value={params.blur.angle} min={0} max={360} suffix="°" onChange={(angle) => onUpdate("blur", { angle })} />
+            <SliderField label="Angle (Progressive)" value={params.blur.angle} min={0} max={360} suffix="Â°" onChange={(angle) => onUpdate("blur", { angle })} />
           </>
         )}
         {effectId === "levels" && (
@@ -397,7 +397,7 @@ export function PostFXPopover({
         {effectId === "reduceNoise" && <SliderField label="Strength" value={params.reduceNoise.strength} min={0} max={100} onChange={(strength) => onUpdate("reduceNoise", { strength })} />}
         {effectId === "pinch" && <SliderField label="Amount" value={params.pinch.amount} min={0} max={100} onChange={(amount) => onUpdate("pinch", { amount })} />}
         {effectId === "spherize" && <SliderField label="Amount" value={params.spherize.amount} min={0} max={100} onChange={(amount) => onUpdate("spherize", { amount })} />}
-        {effectId === "twirl" && <SliderField label="Angle" value={params.twirl.angle} min={-180} max={180} suffix="°" onChange={(angle) => onUpdate("twirl", { angle })} />}
+        {effectId === "twirl" && <SliderField label="Angle" value={params.twirl.angle} min={-180} max={180} suffix="Â°" onChange={(angle) => onUpdate("twirl", { angle })} />}
         {effectId === "zigZag" && (
           <>
             <SliderField label="Amplitude" value={params.zigZag.amplitude} min={0} max={100} onChange={(amplitude) => onUpdate("zigZag", { amplitude })} />

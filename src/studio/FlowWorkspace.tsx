@@ -37,6 +37,7 @@ import {
   FLOW_OUTPUT_RATIOS,
   LIBRARY_ITEMS,
   STYLES_CATALOG,
+  getStyleById,
 } from "./catalog";
 import {
   applySingleFlowEffect,
@@ -50,6 +51,7 @@ import {
   renderStudioCanvas,
 } from "./renderer";
 import { ColorPickerField, SelectField, SliderField, ToggleField, XYPadField } from "./StudioControls";
+import { ImageTrackControls, RetromanControls } from "./RetroTrackControls";
 import type {
   ExportDuration,
   ExportFormat,
@@ -150,6 +152,7 @@ export function FlowWorkspace({
   const [exportScale, setExportScale] = useState<ExportScale>(2);
   const [exportDuration, setExportDuration] = useState<ExportDuration>(4);
   const [exportBusy, setExportBusy] = useState(false);
+  const exportAbortRef = useRef<AbortController | null>(null);
   const [sourcePickerNodeId, setSourcePickerNodeId] = useState<string | null>(null);
   const [localSourceItem, setLocalSourceItem] = useState<LibraryItem>(activeLibraryItem);
   const [localUploadUrl, setLocalUploadUrl] = useState<string | null>(uploadedUrl);
@@ -405,8 +408,8 @@ export function FlowWorkspace({
     const gx = (e.clientX - rect.left - pan.x) / s - NODE_WIDTH / 2;
     const gy = (e.clientY - rect.top - pan.y) / s - 40;
 
-    const effectPayload = e.dataTransfer.getData("application/x-am-effect");
-    const stylePayload = e.dataTransfer.getData("application/x-am-style");
+    const effectPayload = e.dataTransfer.getData("application/x-gl-effect");
+    const stylePayload = e.dataTransfer.getData("application/x-gl-style");
 
     if (effectPayload) {
       const parsed = JSON.parse(effectPayload) as { id: string; label: string; category: "Colour" | "Blur & Lens" | "Post FX"; defaults: Record<string, number | string | boolean> };
@@ -426,7 +429,7 @@ export function FlowWorkspace({
       };
       pushGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
       setSelectedNodeId(newNode.id);
-      setToast(`Added ${parsed.label} node — wire its ports to apply`);
+      setToast(`Added ${parsed.label} node â€” wire its ports to apply`);
     } else if (stylePayload) {
       const newNode: FlowNode = {
         id: `style-${Date.now()}`,
@@ -476,7 +479,7 @@ export function FlowWorkspace({
       pushGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
       setSelectedNodeId(newNode.id);
       setMobileEffectsOpen(false);
-      setToast(`Added ${fx.label} node — wire its ports to apply`);
+      setToast(`Added ${fx.label} node â€” wire its ports to apply`);
     },
     [getVisibleSpawnPos, pushGraph]
   );
@@ -507,12 +510,12 @@ export function FlowWorkspace({
   const primaryOutputNode = graph.nodes.find((n) => n.kind === "output");
 
   return (
-    <div className="am-app">
+    <div className="gl-app">
       <input
         ref={fileInputRef}
         type="file"
         accept="image/*"
-        className="am-sr-hidden"
+        className="gl-sr-hidden"
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) {
@@ -528,66 +531,66 @@ export function FlowWorkspace({
         }}
       />
       {localUploadUrl && (
-        <img ref={uploadedImgRef} src={localUploadUrl} alt="" className="am-sr-hidden" onLoad={() => setSourceVersion((v) => v + 1)} />
+        <img ref={uploadedImgRef} src={localUploadUrl} alt="" className="gl-sr-hidden" onLoad={() => setSourceVersion((v) => v + 1)} />
       )}
 
       {/* FLOW TOP NAVBAR */}
       <header className="spatial-navbar">
-        <div className="am-nav-left">
-          <button type="button" className="am-brand" onClick={() => navigate("/")}>
+        <div className="gl-nav-left">
+          <button type="button" className="gl-brand" onClick={() => navigate("/")}>
             <span>GlyphLab</span>
           </button>
-          <div className="am-mode-tabs" role="tablist" aria-label="Workspace">
-            <button type="button" role="tab" aria-selected={false} className="am-mode-tab" onClick={onSwitchToStudio}>
+          <div className="gl-mode-tabs" role="tablist" aria-label="Workspace">
+            <button type="button" role="tab" aria-selected={false} className="gl-mode-tab" onClick={onSwitchToStudio}>
               Studio
             </button>
-            <button type="button" role="tab" aria-selected className="am-mode-tab active">
+            <button type="button" role="tab" aria-selected className="gl-mode-tab active">
               Flow
             </button>
           </div>
         </div>
 
-        <div className="am-nav-center">
-          <div className="am-tool-group">
-            <button type="button" className="am-nav-btn" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(35, z - 15))}>
+        <div className="gl-nav-center">
+          <div className="gl-tool-group">
+            <button type="button" className="gl-nav-btn" aria-label="Zoom out" onClick={() => setZoom((z) => Math.max(35, z - 15))}>
               <ZoomOut size={14} />
             </button>
-            <button type="button" className="am-nav-zoom-readout" onClick={() => setZoom(91)}>
+            <button type="button" className="gl-nav-zoom-readout" onClick={() => setZoom(91)}>
               {zoom}%
             </button>
-            <button type="button" className="am-nav-btn" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(180, z + 15))}>
+            <button type="button" className="gl-nav-btn" aria-label="Zoom in" onClick={() => setZoom((z) => Math.min(180, z + 15))}>
               <ZoomIn size={14} />
             </button>
           </div>
-          <span className="am-nav-sep" />
-          <div className="am-tool-group">
-            <button type="button" className="am-nav-btn" aria-label="Undo" disabled={history.length === 0} onClick={undo}>
+          <span className="gl-nav-sep" />
+          <div className="gl-tool-group">
+            <button type="button" className="gl-nav-btn" aria-label="Undo" disabled={history.length === 0} onClick={undo}>
               <Undo2 size={14} />
             </button>
-            <button type="button" className="am-nav-btn" aria-label="Redo" disabled={redoStack.length === 0} onClick={redo}>
+            <button type="button" className="gl-nav-btn" aria-label="Redo" disabled={redoStack.length === 0} onClick={redo}>
               <Redo2 size={14} />
             </button>
           </div>
         </div>
 
-        <div className="am-nav-right">
-          <button type="button" className="am-cta-btn" onClick={() => setToast("Flow graph ready locally.")}>
+        <div className="gl-nav-right">
+          <button type="button" className="gl-cta-btn" onClick={() => setToast("Flow graph ready locally.")}>
             <Share2 size={13} />
             <span>Share</span>
           </button>
-          <button type="button" className="am-nav-btn" aria-label="Menu" onClick={onSwitchToStudio}>
+          <button type="button" className="gl-nav-btn" aria-label="Menu" onClick={onSwitchToStudio}>
             <Menu size={15} />
           </button>
         </div>
       </header>
 
-      <div className="am-workspace">
+      <div className="gl-workspace">
         {/* FLOW LEFT EFFECTS PANEL */}
         {leftCollapsed ? (
-          <div className="am-rail-collapsed-bar">
+          <div className="gl-rail-collapsed-bar">
             <button
               type="button"
-              className="am-icon-btn"
+              className="gl-icon-btn"
               title="Show Effects panel"
               aria-label="Show Effects panel"
               onClick={() => setLeftCollapsed(false)}
@@ -597,12 +600,12 @@ export function FlowWorkspace({
           </div>
         ) : (
           <aside
-            className={`am-left-rail fl-effects-rail ${leftExpanded ? "is-expanded" : ""} ${mobileEffectsOpen ? "is-mobile-open" : ""}`}
+            className={`gl-left-rail fl-effects-rail ${leftExpanded ? "is-expanded" : ""} ${mobileEffectsOpen ? "is-mobile-open" : ""}`}
             style={leftExpanded ? undefined : { width: leftWidth }}
             aria-label="Effects panel"
           >
             <div
-              className="am-rail-resizer"
+              className="gl-rail-resizer"
               onPointerDown={(e) => {
                 if (leftExpanded) return;
                 const startX = e.clientX;
@@ -619,12 +622,12 @@ export function FlowWorkspace({
               }}
             />
 
-            <div className="am-rail-header">
-              <span className="am-rail-title">Effects</span>
-              <div className="am-rail-actions">
+            <div className="gl-rail-header">
+              <span className="gl-rail-title">Effects</span>
+              <div className="gl-rail-actions">
                 <button
                   type="button"
-                  className="am-icon-btn"
+                  className="gl-icon-btn"
                   title={leftExpanded ? "Restore panel width" : "Expand panel width"}
                   aria-label={leftExpanded ? "Restore panel width" : "Expand panel width"}
                   onClick={() => setLeftExpanded((ex) => !ex)}
@@ -633,7 +636,7 @@ export function FlowWorkspace({
                 </button>
                 <button
                   type="button"
-                  className="am-icon-btn"
+                  className="gl-icon-btn"
                   title="Collapse Effects panel"
                   aria-label="Collapse Effects panel"
                   onClick={() => {
@@ -646,32 +649,32 @@ export function FlowWorkspace({
               </div>
             </div>
 
-            <div className="am-rail-scroll">
+            <div className="gl-rail-scroll">
               {FLOW_EFFECT_GROUPS.map((group) => (
-                <section key={group.group} className="am-cat-block">
-                  <h3 className="am-cat-heading">{group.group.toUpperCase()}</h3>
-                  <div className="am-style-grid">
+                <section key={group.group} className="gl-cat-block">
+                  <h3 className="gl-cat-heading">{group.group.toUpperCase()}</h3>
+                  <div className="gl-style-grid">
                     {group.items.map((fx) => (
-                      <div key={fx.id} className="am-style-card">
+                      <div key={fx.id} className="gl-style-card">
                         <button
                           type="button"
-                          className="am-style-card-btn fl-effect-card-btn"
+                          className="gl-style-card-btn fl-effect-card-btn"
                           draggable
                           onDragStart={(e) => {
-                            e.dataTransfer.setData("application/x-am-effect", JSON.stringify(fx));
+                            e.dataTransfer.setData("application/x-gl-effect", JSON.stringify(fx));
                             e.dataTransfer.effectAllowed = "copy";
                           }}
                           onClick={() => addEffectNode(fx)}
                         >
-                          <div className="am-style-thumb-wrap">
+                          <div className="gl-style-thumb-wrap">
                             <img
                               src={effectThumbs[fx.id]}
                               alt={fx.label}
-                              className="am-style-thumb"
+                              className="gl-style-thumb"
                               loading="lazy"
                             />
                           </div>
-                          <span className="am-style-name">{fx.label}</span>
+                          <span className="gl-style-name">{fx.label}</span>
                         </button>
                       </div>
                     ))}
@@ -966,7 +969,7 @@ export function FlowWorkspace({
                           </button>
                           {sourcePickerNodeId === node.id && (
                             <div className="fl-source-picker">
-                              <button type="button" className="am-secondary-btn full" onClick={() => fileInputRef.current?.click()}>
+                              <button type="button" className="gl-secondary-btn full" onClick={() => fileInputRef.current?.click()}>
                                 <Upload size={12} /> Upload Image
                               </button>
                               {LIBRARY_ITEMS.map((it) => (
@@ -1021,6 +1024,8 @@ export function FlowWorkspace({
                             ),
                           }));
                         const tab = node.styleTab ?? "Characters";
+                        const nodeEngine = getStyleById(node.styleId ?? "characters").engine;
+                        const isToolEngine = nodeEngine === "retroman" || nodeEngine === "track";
                         return (
                           <div className="fl-options-body nodrag">
                             <div className="fl-inline-tabs">
@@ -1036,14 +1041,26 @@ export function FlowWorkspace({
                                     }))
                                   }
                                 >
-                                  {t}
+                                  {t === "Characters" && isToolEngine ? "Engine" : t}
                                 </button>
                               ))}
                             </div>
 
-                            {tab === "Characters" && (
+                            {tab === "Characters" && nodeEngine === "retroman" && (
                               <div className="fl-tab-controls">
-                                <div className="am-section-title">/ CHARACTERS</div>
+                                <div className="gl-section-title">/ RETROMAN</div>
+                                <RetromanControls state={cfg} patch={patchStyle} />
+                              </div>
+                            )}
+                            {tab === "Characters" && nodeEngine === "track" && (
+                              <div className="fl-tab-controls">
+                                <div className="gl-section-title">/ IMAGE TRACK</div>
+                                <ImageTrackControls state={cfg} patch={patchStyle} />
+                              </div>
+                            )}
+                            {tab === "Characters" && !isToolEngine && (
+                              <div className="fl-tab-controls">
+                                <div className="gl-section-title">/ CHARACTERS</div>
                                 <SliderField label="Font Size" value={cfg.fontSize} min={3} max={80} onChange={(fontSize) => patchStyle({ fontSize })} />
                                 <SelectField
                                   label="Character Set"
@@ -1053,11 +1070,11 @@ export function FlowWorkspace({
                                     patchStyle({ characterSetName, customChars: ALL_CHARACTER_SETS[characterSetName] ?? cfg.customChars })
                                   }
                                 />
-                                <div className="am-inline-field">
-                                  <span className="am-label">Chars</span>
+                                <div className="gl-inline-field">
+                                  <span className="gl-label">Chars</span>
                                   <input
                                     type="text"
-                                    className="am-text-input mono"
+                                    className="gl-text-input mono"
                                     value={cfg.customChars}
                                     onChange={(e) => patchStyle({ customChars: e.target.value })}
                                   />
@@ -1076,8 +1093,8 @@ export function FlowWorkspace({
                             )}
                             {tab === "Depth" && (
                               <div className="fl-tab-controls">
-                                <div className="am-notice-card">
-                                  <p>DepthAI · Estimates local depth for parallax & fog.</p>
+                                <div className="gl-notice-card">
+                                  <p>DepthAI Â· Estimates local depth for parallax & fog.</p>
                                 </div>
                                 <ToggleField label="Depth Effects" checked={cfg.depthEnabled} onChange={(depthEnabled) => patchStyle({ depthEnabled })} />
                               </div>
@@ -1244,7 +1261,7 @@ export function FlowWorkspace({
                           }}
                         >
                           <span>{node.outputRatio ?? "1:1"}</span>
-                          <span>{node.outputWidth ?? 1000} × {node.outputHeight ?? 1000}</span>
+                          <span>{node.outputWidth ?? 1000} Ã— {node.outputHeight ?? 1000}</span>
                         </button>
                         {ratioPopNodeId === node.id && (
                           <div className="fl-ratio__pop">
@@ -1313,7 +1330,7 @@ export function FlowWorkspace({
                             <div className="fl-ratio-lbl">Exact size</div>
                             <div className="fl-ratio-exact">
                               <input type="number" value={customW} onChange={(e) => setCustomW(e.target.value)} aria-label="Width" />
-                              <span>×</span>
+                              <span>Ã—</span>
                               <input type="number" value={customH} onChange={(e) => setCustomH(e.target.value)} aria-label="Height" />
                               <button
                                 type="button"
@@ -1344,15 +1361,15 @@ export function FlowWorkspace({
 
           {/* FLOW BOTTOM ACTION BAR */}
           <nav className="action-bar fl-actions" aria-label="Flow actions">
-            <button type="button" className="am-action-btn" onClick={handleAddNode}>
+            <button type="button" className="gl-action-btn" onClick={handleAddNode}>
               <Plus size={14} />
               <span>Add node</span>
             </button>
-            <button type="button" className="am-action-btn" onClick={handleFitContent}>
+            <button type="button" className="gl-action-btn" onClick={handleFitContent}>
               <span>Fit content</span>
             </button>
-            <div className="am-export-anchor">
-              <button type="button" id="fl-btn-export" className="am-action-export" onClick={() => setExportOpen((o) => !o)}>
+            <div className="gl-export-anchor">
+              <button type="button" id="fl-btn-export" className="gl-action-export" onClick={() => setExportOpen((o) => !o)}>
                 <Download size={14} />
                 <span>Export</span>
               </button>
@@ -1360,12 +1377,12 @@ export function FlowWorkspace({
                 <div className="export-pop" role="dialog" aria-label="Flow export options">
                   <div className="export-pop-section">
                     <span className="export-pop-label">FORMAT</span>
-                    <div className="am-export-grid-4">
+                    <div className="gl-export-grid-4">
                       {(["PNG", "JPG", "GIF", "MP4"] as ExportFormat[]).map((fmt) => (
                         <button
                           key={fmt}
                           type="button"
-                          className={`am-exp-opt ${exportFormat === fmt ? "active" : ""}`}
+                          className={`gl-exp-opt ${exportFormat === fmt ? "active" : ""}`}
                           onClick={() => setExportFormat(fmt)}
                         >
                           {fmt}
@@ -1374,21 +1391,21 @@ export function FlowWorkspace({
                     </div>
                   </div>
                   <div className="export-pop-section">
-                    <div className="am-slider-head">
+                    <div className="gl-slider-head">
                       <span className="export-pop-label">RESOLUTION</span>
-                      <span className="am-readout">
-                        {(primaryOutputNode?.outputWidth ?? 1000) * exportScale} × {(primaryOutputNode?.outputHeight ?? 1000) * exportScale} px
+                      <span className="gl-readout">
+                        {(primaryOutputNode?.outputWidth ?? 1000) * exportScale} Ã— {(primaryOutputNode?.outputHeight ?? 1000) * exportScale} px
                       </span>
                     </div>
-                    <div className="am-export-grid-4">
+                    <div className="gl-export-grid-4">
                       {([1, 2, 3, 4] as ExportScale[]).map((sc) => (
                         <button
                           key={sc}
                           type="button"
-                          className={`am-exp-opt ${exportScale === sc ? "active" : ""}`}
+                          className={`gl-exp-opt ${exportScale === sc ? "active" : ""}`}
                           onClick={() => setExportScale(sc)}
                         >
-                          {sc}×
+                          {sc}Ã—
                         </button>
                       ))}
                     </div>
@@ -1396,12 +1413,12 @@ export function FlowWorkspace({
                   {(exportFormat === "GIF" || exportFormat === "MP4") && (
                     <div className="export-pop-section">
                       <span className="export-pop-label">DURATION</span>
-                      <div className="am-export-grid-3">
+                      <div className="gl-export-grid-3">
                         {([2, 4, 6] as ExportDuration[]).map((dur) => (
                           <button
                             key={dur}
                             type="button"
-                            className={`am-exp-opt ${exportDuration === dur ? "active" : ""}`}
+                            className={`gl-exp-opt ${exportDuration === dur ? "active" : ""}`}
                             onClick={() => setExportDuration(dur)}
                           >
                             {dur}s
@@ -1412,7 +1429,7 @@ export function FlowWorkspace({
                   )}
                   <button
                     type="button"
-                    className="am-export-cta"
+                    className="gl-export-cta"
                     disabled={exportBusy}
                     onClick={async () => {
                       const outNode = primaryOutputNode;
@@ -1423,6 +1440,8 @@ export function FlowWorkspace({
                       if (exportFormat === "GIF" || exportFormat === "MP4") {
                         setExportBusy(true);
                         setExportOpen(false);
+                        const abortController = exportFormat === "MP4" ? new AbortController() : null;
+                        exportAbortRef.current = abortController;
                         const hasAnimatedNode = graph.nodes.some(
                           (n) =>
                             (n.kind === "style" && n.styleEnabled !== false && n.styleConfig?.animationEnabled) ||
@@ -1448,7 +1467,7 @@ export function FlowWorkspace({
                             tempCanvas.width = gifW;
                             tempCanvas.height = gifH;
                             const ctx = tempCanvas.getContext("2d", { willReadFrequently: true })!;
-                            setToast("Rendering Flow GIF · 0%");
+                            setToast("Rendering Flow GIF Â· 0%");
 
                             await encodeGif(
                               frameCount,
@@ -1464,7 +1483,7 @@ export function FlowWorkspace({
                                 return ctx.getImageData(0, 0, gifW, gifH).data;
                               },
                               "glyphlab-flow.gif",
-                              (p) => setToast(`Rendering Flow GIF · ${Math.round(p * 100)}%`)
+                              (p) => setToast(`Rendering Flow GIF Â· ${Math.round(p * 100)}%`)
                             );
                             setToast(`Exported Flow GIF (${exportDuration}s)`);
                           } else if (exportFormat === "MP4") {
@@ -1472,7 +1491,7 @@ export function FlowWorkspace({
                             const scale = Math.min(exportScale, targetMax / Math.max(outW, outH));
                             const recW = Math.max(2, Math.round(outW * scale) & ~1);
                             const recH = Math.max(2, Math.round(outH * scale) & ~1);
-                            setToast("Recording Flow video · 0%");
+                            setToast("Rendering Flow video Â· 0%");
                             const ext = await recordRenderedVideo({
                               width: recW,
                               height: recH,
@@ -1483,25 +1502,31 @@ export function FlowWorkspace({
                                 ctx.imageSmoothingEnabled = true;
                                 ctx.drawImage(frame, 0, 0, w, h);
                               },
-                              onProgress: (p) => setToast(`Recording Flow video · ${Math.round(p * 100)}%`),
+                              onProgress: (p) => setToast(`Rendering Flow video Â· ${Math.round(p * 100)}%`),
+                              signal: abortController?.signal,
                             });
                             setToast(
                               ext === "mp4"
                                 ? `Exported Flow MP4 (${exportDuration}s)`
-                                : "MP4 unsupported here — exported Flow WebM instead."
+                                : "MP4 unsupported here â€” exported Flow WebM instead."
                             );
                           }
                         } catch (err) {
                           console.error("Export failed:", err);
-                          setToast("Flow animated export failed");
+                          setToast(
+                            err instanceof DOMException && err.name === "AbortError"
+                              ? "Flow video export canceled."
+                              : "Flow animated export failed"
+                          );
                         } finally {
+                          exportAbortRef.current = null;
                           setExportBusy(false);
                         }
                       } else {
                         const fullCanvas = evaluateNodeChain(outNode.id, outW, outH, 0);
                         exportStudioOutput(fullCanvas, exportFormat, exportScale, studioState, "glyphlab-flow");
                         setExportOpen(false);
-                        setToast(`Exported Flow ${exportFormat} (${exportScale}×)`);
+                        setToast(`Exported Flow ${exportFormat} (${exportScale}Ã—)`);
                       }
                     }}
                   >
@@ -1513,8 +1538,8 @@ export function FlowWorkspace({
           </nav>
 
           {/* MOBILE FLOW ACTION BAR */}
-          <div className="am-mobile-bar fl-mobile-bar">
-            <div className="am-mobile-actions">
+          <div className="gl-mobile-bar fl-mobile-bar">
+            <div className="gl-mobile-actions">
               <button type="button" onClick={() => setMobileEffectsOpen((o) => !o)}>
                 <SlidersHorizontal size={13} />
                 <span>Effects</span>
@@ -1534,7 +1559,7 @@ export function FlowWorkspace({
                   if (!outNode) return;
                   const fullCanvas = evaluateNodeChain(outNode.id, outNode.outputWidth ?? 1000, outNode.outputHeight ?? 1000);
                   exportStudioOutput(fullCanvas, "PNG", 2, studioState, "glyphlab-flow");
-                  setToast("Exported Flow PNG (2×)");
+                  setToast("Exported Flow PNG (2Ã—)");
                 }}
               >
                 <Download size={13} />
@@ -1546,9 +1571,21 @@ export function FlowWorkspace({
       </div>
 
       {toast && (
-        <div className="am-toast" role="status">
+        <div className="gl-toast" role="status">
           <Check size={14} />
           <span>{toast}</span>
+          {exportBusy && exportFormat === "MP4" && (
+            <button
+              type="button"
+              className="gl-toast-cancel"
+              onClick={() => {
+                exportAbortRef.current?.abort();
+                setToast("Canceling Flow video export...");
+              }}
+            >
+              Cancel
+            </button>
+          )}
         </div>
       )}
     </div>

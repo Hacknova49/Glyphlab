@@ -20,6 +20,8 @@ Open the Vite URL shown in the terminal. `npm run build` creates the production 
 - Explore 12 realtime styles and filter them by category.
 - Tune texture density, contrast, saturation, character sets, color palettes, themes, pixel scale, brightness, warp, jitter, glow, and finishing effects.
 - Shape the live render with backdrop modes, custom glyphs, blend and opacity controls, shadow/coverage tuning, blur, depth parallax and fog, animated glyph motion, up to four draggable lights, color filters and gradient maps, post-processing effects, and freehand/rectangle/ellipse masks.
+- **Retroman** dithering styles (Retro Bayer, Retro Floyd–Steinberg, Retro Atkinson, Retro Clustered Dot) with a multi-tone **Level** slider, scale, brightness/contrast and a two-colour ramp. Find them under Print & Paper.
+- **Image Track** blob-tracking HUD (Glitch & Signal): brightness-range detection, region count/size filter, box shapes and fill styles, straight/curved/snake/lightning links, dashed lines, center hub, coordinate/random/count labels and separate colours. Works on images and video, in both Studio and Flow.
 - Apply six built-in looks or describe a prompt to choose a local style-and-color recipe.
 - Use the Flow workspace at `/flow` to connect source, style, finishing, and output nodes.
 - Browse 734 animated ASCII pieces at `/motion`, with category and tag search, 11 character looks, custom glyphs, piece parameters, playback controls, and local PNG, GIF, and WebM export.
@@ -29,4 +31,4 @@ Open the Vite URL shown in the terminal. `npm run build` creates the production 
 
 Prompt looks are local presets; they do not call an AI generation service.
 
-The animated library and its rendering engine use [`ascii-magic-art`](https://github.com/kailashsr38/ascii-magic-art) under the MIT License. GIF encoding uses [`gifenc`](https://github.com/mattdesl/gifenc). See [`public/third-party-notices.txt`](./public/third-party-notices.txt) for license and photo-scene notices. The catalog metadata is generated from the installed library before `npm run dev`, `npm start`, or `npm run build`.
+GIF encoding uses [`gifenc`](https://github.com/mattdesl/gifenc).
