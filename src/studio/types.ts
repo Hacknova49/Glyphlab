@@ -455,6 +455,7 @@ export interface LibraryItem {
   palette: [string, string, string];
   recommendedStyleId: string;
   url: string;
+  thumbnailUrl?: string;
 }
 
 export type ExportFormat = "PNG" | "JPG" | "GIF" | "MP4" | "Text" | "HTML" | "SVG" | "JSON" | "Markdown";

@@ -78,7 +78,12 @@ function aistudioAssetsPlugin(): Plugin {
       } catch {
         // unreadable file, keep zeros
       }
-      return { file, width, height };
+      return {
+        file,
+        thumb: `${path.parse(file).name}.webp`,
+        width,
+        height,
+      };
     });
     moduleCode = `export const aistudioAssets = ${JSON.stringify(entries)};\n`;
   };

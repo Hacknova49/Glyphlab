@@ -5,6 +5,7 @@ import {
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -38,7 +39,6 @@ import {
   RotateCw,
   Search,
   Share2,
-  Shuffle,
   Sparkles,
   Star,
   Sun,
@@ -73,7 +73,6 @@ import {
   POST_FX_LIST,
   STYLE_CATEGORIES,
   STYLES_CATALOG,
-  VISUALIZE_MOCKUPS,
 } from "./catalog";
 import {
   drawCoverImage,
@@ -245,9 +244,9 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const [cropModalOpen, setCropModalOpen] = useState(false);
   const [tempCrop, setTempCrop] = useState(state.crop);
   const [libraryOpen, setLibraryOpen] = useState(false);
-  const [visualizeOpen, setVisualizeOpen] = useState(false);
-  const [visualizeCategory, setVisualizeCategory] = useState<string>("All");
-  const [selectedMockupId, setSelectedMockupId] = useState(VISUALIZE_MOCKUPS[0].id);
+  const [librarySearch, setLibrarySearch] = useState("");
+  const [libraryCategory, setLibraryCategory] = useState<"All" | "Landscape" | "Portrait" | "Square">("All");
+  const [libraryDensity, setLibraryDensity] = useState(220);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("PNG");
   const [exportScale, setExportScale] = useState<ExportScale>(2);
@@ -262,7 +261,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   // Favorites
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem("am_favorites") || "[]");
+      return JSON.parse(localStorage.getItem("gl_favorites") || "[]");
     } catch {
       return [];
     }
@@ -495,6 +494,32 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   }, [loadUploadedFile]);
 
   const activeStyle = useMemo(() => getStyleById(state.styleId), [state.styleId]);
+  const libraryCategoryCounts = useMemo(() => {
+    const counts = { All: LIBRARY_ITEMS.length, Landscape: 0, Portrait: 0, Square: 0 };
+    LIBRARY_ITEMS.forEach((item) => {
+      const ratio = item.width / item.height;
+      if (ratio >= 1.15) counts.Landscape += 1;
+      else if (ratio <= 0.85) counts.Portrait += 1;
+      else counts.Square += 1;
+    });
+    return counts;
+  }, []);
+  const filteredLibraryItems = useMemo(() => {
+    const query = librarySearch.trim().toLowerCase();
+    return LIBRARY_ITEMS.filter((item) => {
+      const ratio = item.width / item.height;
+      const matchesCategory =
+        libraryCategory === "All" ||
+        (libraryCategory === "Landscape" && ratio >= 1.15) ||
+        (libraryCategory === "Portrait" && ratio <= 0.85) ||
+        (libraryCategory === "Square" && ratio > 0.85 && ratio < 1.15);
+      const matchesSearch =
+        !query ||
+        item.title.toLowerCase().includes(query) ||
+        item.author.toLowerCase().includes(query);
+      return matchesCategory && matchesSearch;
+    });
+  }, [libraryCategory, librarySearch]);
 
   const selectStyle = (styleId: string) => {
     commitState((prev) => applyStyleDefaults(prev, styleId), true);
@@ -503,21 +528,9 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const toggleFavorite = (styleId: string) => {
     setFavorites((prev) => {
       const next = prev.includes(styleId) ? prev.filter((id) => id !== styleId) : [...prev, styleId];
-      localStorage.setItem("am_favorites", JSON.stringify(next));
+      localStorage.setItem("gl_favorites", JSON.stringify(next));
       return next;
     });
-  };
-
-  // Bottom bar actions: Inspire, Restyle, Shuffle
-  const handleInspire = () => {
-    const nextIdx = (LIBRARY_ITEMS.findIndex((i) => i.id === activeLibraryItem.id) + 1) % LIBRARY_ITEMS.length;
-    const nextItem = LIBRARY_ITEMS[nextIdx];
-    setUploadedUrl(null);
-    setUploadedIsVideo(false);
-    setActiveLibraryItem(nextItem);
-    setSourceVersion((v) => v + 1);
-    selectStyle(nextItem.recommendedStyleId);
-    setToast(`Inspired: ${nextItem.title} Â· ${getStyleById(nextItem.recommendedStyleId).name}`);
   };
 
   const handleRestyle = () => {
@@ -526,16 +539,6 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     const next = STYLES_CATALOG[(curIdx + step) % STYLES_CATALOG.length];
     selectStyle(next.id);
     setToast(`Restyled: ${next.name}`);
-  };
-
-  const handleShuffle = () => {
-    const nextIdx = (LIBRARY_ITEMS.findIndex((i) => i.id === activeLibraryItem.id) + 1) % LIBRARY_ITEMS.length;
-    const nextItem = LIBRARY_ITEMS[nextIdx];
-    setUploadedUrl(null);
-    setUploadedIsVideo(false);
-    setActiveLibraryItem(nextItem);
-    setSourceVersion((v) => v + 1);
-    setToast(`Shuffled image: ${nextItem.title}`);
   };
 
   const handleShareUrl = async () => {
@@ -1282,72 +1285,11 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
 
         {/* CENTER CANVAS STAGE */}
         <main ref={stageRef} className="gl-stage">
-          {!visualizeOpen && (
-            <div className="gl-stage-meta">
-              <span>{activeStyleMeta} Â· {state.fontSize} PT Â· {zoom}%</span>
-              <span>{activeRightMeta}</span>
-            </div>
-          )}
-          {visualizeOpen ? (
-            /* VISUALIZE 47-MOCKUP GALLERY */
-            <div className="gl-visualize-view">
-              <div className="gl-visualize-head">
-                <div>
-                  <h2>Visualize ({VISUALIZE_MOCKUPS.length} mockups)</h2>
-                  <p>Preview your live {activeStyle.name} artwork in real-world layouts</p>
-                </div>
-                <div className="gl-pill-row">
-                  {["All", "Website", "Product", "Mobile", "Social", "Print", "In the world"].map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      className={`gl-pill ${visualizeCategory === cat ? "active" : ""}`}
-                      onClick={() => setVisualizeCategory(cat)}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-                <button type="button" className="gl-cta-btn" onClick={() => setVisualizeOpen(false)}>
-                  <ChevronLeft size={14} /> Back to editor
-                </button>
-              </div>
-              <div className="gl-visualize-body">
-                <div className="gl-visualize-stage">
-                  {(() => {
-                    const m = VISUALIZE_MOCKUPS.find((x) => x.id === selectedMockupId) ?? VISUALIZE_MOCKUPS[0];
-                    const dataUrl = mainCanvasRef.current?.toDataURL("image/png") ?? sourcePreviewUrl;
-                    return (
-                      <div className="gl-mockup-frame">
-                        <div className="gl-mockup-meta">
-                          <span>{m.num} / {m.name}</span>
-                          <span>{m.dims}</span>
-                        </div>
-                        <div className={`gl-mockup-surface cat-${m.category.toLowerCase().replace(/\s+/g, "-")}`} style={{ aspectRatio: m.aspect }}>
-                          <img src={dataUrl} alt={m.name} />
-                        </div>
-                      </div>
-                    );
-                  })()}
-                </div>
-                <div className="gl-visualize-grid">
-                  {VISUALIZE_MOCKUPS.filter((m) => visualizeCategory === "All" || m.category === visualizeCategory).map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      className={`gl-mockup-thumb ${selectedMockupId === m.id ? "active" : ""}`}
-                      onClick={() => setSelectedMockupId(m.id)}
-                    >
-                      <span className="gl-mockup-num">{m.num}</span>
-                      <strong>{m.name}</strong>
-                      <small>{m.category} Â· {m.dims}</small>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div className="gl-canvas-viewport">
+          <div className="gl-stage-meta">
+            <span>{activeStyleMeta} Â· {state.fontSize} PT Â· {zoom}%</span>
+            <span>{activeRightMeta}</span>
+          </div>
+          <div className="gl-canvas-viewport">
               <div
                 className="gl-canvas-frame"
                 style={{ transform: `scale(${zoom / 100})` }}
@@ -1462,31 +1404,19 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 )}
               </div>
             </div>
-          )}
 
           {/* BOTTOM FLOATING ACTION BAR */}
-          {!visualizeOpen && (
-            <nav className="action-bar" aria-label="Primary actions">
+          <nav className="action-bar" aria-label="Primary actions">
               <button type="button" className="gl-action-btn" title="Upload, or drop a file here" onClick={() => fileInputRef.current?.click()}>
                 <span>Upload</span>
-              </button>
-              <button type="button" className="gl-action-btn" title="New image, new look" onClick={handleInspire}>
-                <span>Inspire</span>
               </button>
               <button type="button" className="gl-action-btn is-pill-active" title="Same image, next look" onClick={handleRestyle}>
                 <span>Restyle</span>
               </button>
-              <button type="button" className="gl-action-btn" title="Same look, next background" onClick={handleShuffle}>
-                <span>Shuffle</span>
-              </button>
               <button type="button" className="gl-action-btn" title="Open media library" onClick={() => setLibraryOpen(true)}>
                 <span>Library</span>
               </button>
-              <button type="button" className="gl-action-btn" title="Preview in mockups" onClick={() => setVisualizeOpen(true)}>
-                <span>Visualize</span>
-              </button>
-            </nav>
-          )}
+          </nav>
         </main>
 
         {/* RIGHT PROPERTIES DOCK */}
@@ -2200,7 +2130,6 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         <div className="gl-mobile-actions">
           <button type="button" onClick={() => fileInputRef.current?.click()}><Upload size={14} /> Upload</button>
           <button type="button" onClick={() => setLibraryOpen(true)}><FolderOpen size={14} /> Library</button>
-          <button type="button" onClick={handleInspire}><Sparkles size={14} /> Inspire</button>
           <button type="button" className="tune" onClick={() => setMobileSheetOpen(true)}>{activeStyle.name} Â· Tap to tune</button>
           <button type="button" className="exp" onClick={() => setExportOpen((o) => !o)}><Download size={14} /> Export</button>
         </div>
@@ -2325,47 +2254,73 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 type="text"
                 placeholder="Search assets"
                 className="gl-library-search-input"
+                value={librarySearch}
+                onChange={(event) => setLibrarySearch(event.target.value)}
               />
             </div>
             
             <div className="gl-library-tabs">
-              <button type="button" className="gl-library-tab active">
-                All 14
-              </button>
-              <button type="button" className="gl-library-tab">Team 5</button>
-              <button type="button" className="gl-library-tab">Technicals 6</button>
-              <button type="button" className="gl-library-tab">Videos 3</button>
+              {(["All", "Landscape", "Portrait", "Square"] as const).map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  className={`gl-library-tab ${libraryCategory === category ? "active" : ""}`}
+                  onClick={() => setLibraryCategory(category)}
+                >
+                  {category} {libraryCategoryCounts[category]}
+                </button>
+              ))}
             </div>
             
             <div className="gl-library-controls">
               <div className="gl-library-slider">
-                <input type="range" min="100" max="300" defaultValue="150" />
+                <input
+                  type="range"
+                  min="160"
+                  max="300"
+                  value={libraryDensity}
+                  aria-label="Library grid size"
+                  onChange={(event) => setLibraryDensity(Number(event.target.value))}
+                  style={{
+                    background: `linear-gradient(90deg, #c9a45c ${((libraryDensity - 160) / 140) * 100}%, #353530 ${((libraryDensity - 160) / 140) * 100}%)`,
+                  }}
+                />
               </div>
               <span className="gl-library-view-label">List view</span>
             </div>
             
-            <div className="gl-library-grid">
-              {LIBRARY_ITEMS.map((item, idx) => {
+            <div
+              className="gl-library-grid"
+              style={{ "--gl-library-card-min": `${libraryDensity}px` } as CSSProperties}
+            >
+              {filteredLibraryItems.map((item, idx) => {
                 const isSelected = !uploadedUrl && activeLibraryItem.id === item.id;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     className={`gl-lib-card ${isSelected ? "active" : ""}`}
+                    aria-pressed={isSelected}
                     onClick={() => {
                       setUploadedUrl(null);
                       setUploadedIsVideo(false);
                       setActiveLibraryItem(item);
                       setSourceVersion((v) => v + 1);
-                      setLibraryOpen(false);
-                      setToast(`Loaded ${item.title}`);
                     }}
                   >
                     <img 
-                      src={item.url} 
+                      src={item.thumbnailUrl ?? item.url}
                       alt={item.title} 
                       loading={idx < 6 ? "eager" : "lazy"}
                       decoding="async"
+                      draggable={false}
+                      onLoad={(event) => event.currentTarget.classList.add("is-loaded")}
+                      onError={(event) => {
+                        const image = event.currentTarget;
+                        if (image.dataset.fallback === "true") return;
+                        image.dataset.fallback = "true";
+                        image.src = item.url;
+                      }}
                     />
                     <div className="gl-lib-card-overlay">
                       <span className="gl-lib-card-title">{item.title}</span>
@@ -2374,6 +2329,9 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                   </button>
                 );
               })}
+              {filteredLibraryItems.length === 0 && (
+                <div className="gl-library-empty">No assets match this search.</div>
+              )}
             </div>
             
             {activeLibraryItem && !uploadedUrl && (

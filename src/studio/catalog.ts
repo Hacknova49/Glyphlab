@@ -552,7 +552,7 @@ export const DEFAULT_RECIPES: RecipePreset[] = [
   { id: "lost-signal", name: "Lost Signal", styleId: "pixel-sort", note: "VHS dropout & RGB tear", accent: "#a78bfa", patch: { contrast: 32, saturation: 120 }, postFX: { glitch: true, scanLines: true, rgbSplit: true } },
 ];
 
-export const CURATED_LIBRARY_ITEMS: LibraryItem[] = [
+const RAW_CURATED_LIBRARY_ITEMS: LibraryItem[] = [
   { id: "ville-kaisla-garage", title: "Garage Audi R8", kind: "photo", author: "Ville Kaisla", width: 3519, height: 5281, palette: ["#0d1117", "#e2e8f0", "#38bdf8"], recommendedStyleId: "asciiStudio", url: `${import.meta.env.BASE_URL}assets/aistudio/ville-kaisla-HNCSCpWrVJA-unsplash_fe71e6ef.jpg` },
   { id: "bastien-towers", title: "Skyline Towers & Jet", kind: "photo", author: "Bastien Nvs", width: 2098, height: 3038, palette: ["#1e293b", "#14b8a6", "#f8fafc"], recommendedStyleId: "characters", url: `${import.meta.env.BASE_URL}assets/aistudio/bastien-nvs-8WMK8cTY_z0-unsplash_e1bfd3e4.jpg` },
   { id: "samuel-headlight", title: "Burnt Orange Headlight", kind: "photo", author: "Samuel Elias Nadler", width: 4608, height: 3456, palette: ["#1c0f08", "#f97316", "#fbbf24"], recommendedStyleId: "dither", url: `${import.meta.env.BASE_URL}assets/aistudio/samuel-elias-nadler-w8RT-3E61Ys-unsplash_3b7a2231.jpg` },
@@ -567,6 +567,17 @@ export const CURATED_LIBRARY_ITEMS: LibraryItem[] = [
   { id: "miguel-mini", title: "Classic Mini Grille", kind: "photo", author: "Miguel Sousa", width: 4160, height: 6240, palette: ["#082419", "#10b981", "#e2e8f0"], recommendedStyleId: "chrome", url: `${import.meta.env.BASE_URL}assets/aistudio/miguel-sousa-WxrdnNIJcoE-unsplash_003f01a8.jpg` },
   { id: "sou-portrait", title: "Neon Hair Portrait", kind: "photo", author: "Sou Jest", width: 5504, height: 8256, palette: ["#18181b", "#f97316", "#facc15"], recommendedStyleId: "lego", url: `${import.meta.env.BASE_URL}assets/aistudio/sou-jest-bJUsUrrMqqQ-unsplash_ed85b726.jpg` },
 ];
+
+function libraryThumbnailUrl(url: string): string {
+  const file = decodeURIComponent(url.split("/").pop() ?? "");
+  const thumb = `${file.replace(/\.[^.]+$/, "")}.webp`;
+  return `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/${encodeURIComponent(thumb)}`;
+}
+
+export const CURATED_LIBRARY_ITEMS: LibraryItem[] = RAW_CURATED_LIBRARY_ITEMS.map((item) => ({
+  ...item,
+  thumbnailUrl: libraryThumbnailUrl(item.url),
+}));
 
 /**
  * Full sample library: curated entries above, plus one entry for every other
@@ -611,6 +622,7 @@ const autoItems: LibraryItem[] = aistudioAssets
       palette: ["#18181b", "#71717a", "#e4e4e7"] as [string, string, string],
       recommendedStyleId: AUTO_STYLES[idx % AUTO_STYLES.length],
       url: `${import.meta.env.BASE_URL}assets/aistudio/${encodeURIComponent(asset.file)}`,
+      thumbnailUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/${encodeURIComponent(asset.thumb)}`,
     };
   });
 
@@ -647,69 +659,6 @@ export const GENERATIVE_EFFECTS: { id: string; name: string; group: string; styl
   { id: "thermal-scan", name: "Thermal Scan", group: "Science & imaging", styleId: "thermal", tint: "#f43f5e" },
   { id: "topo-ridge", name: "Topo Ridge", group: "Nature", styleId: "topography", tint: "#4ade80" },
   { id: "prism-bloom", name: "Prism Bloom", group: "Street & glam", styleId: "prism", tint: "#c084fc" },
-];
-
-export const VISUALIZE_MOCKUPS: {
-  id: string;
-  num: string;
-  name: string;
-  category: "Website" | "Product" | "Mobile" | "Social" | "Print" | "In the world";
-  dims: string;
-  aspect: string;
-}[] = [
-  // Website 01-09
-  { id: "web-01", num: "01", name: "Landing page, editorial", dims: "2400 x 1500", aspect: "16/10", category: "Website" },
-  { id: "web-02", num: "02", name: "Hero split dark", dims: "1920 x 1080", aspect: "16/9", category: "Website" },
-  { id: "web-03", num: "03", name: "Studio portfolio grid", dims: "2400 x 1500", aspect: "16/10", category: "Website" },
-  { id: "web-04", num: "04", name: "Browser showcase frame", dims: "1800 x 1200", aspect: "3/2", category: "Website" },
-  { id: "web-05", num: "05", name: "Product launch hero", dims: "2400 x 1500", aspect: "16/10", category: "Website" },
-  { id: "web-06", num: "06", name: "Minimal gallery wall", dims: "2000 x 1400", aspect: "10/7", category: "Website" },
-  { id: "web-07", num: "07", name: "Editorial feature story", dims: "2400 x 1500", aspect: "16/10", category: "Website" },
-  { id: "web-08", num: "08", name: "Interactive docs card", dims: "1600 x 1000", aspect: "16/10", category: "Website" },
-  { id: "web-09", num: "09", name: "Release notes banner", dims: "2200 x 1200", aspect: "11/6", category: "Website" },
-  // Product 10-16
-  { id: "prod-10", num: "10", name: "Vinyl sleeve & disc", dims: "1800 x 1800", aspect: "1/1", category: "Product" },
-  { id: "prod-11", num: "11", name: "Hardcover art book", dims: "1800 x 1400", aspect: "9/7", category: "Product" },
-  { id: "prod-12", num: "12", name: "Heavyweight tote bag", dims: "1600 x 2000", aspect: "4/5", category: "Product" },
-  { id: "prod-13", num: "13", name: "Oversized tee back print", dims: "1600 x 2000", aspect: "4/5", category: "Product" },
-  { id: "prod-14", num: "14", name: "Minimalist packaging box", dims: "1800 x 1500", aspect: "6/5", category: "Product" },
-  { id: "prod-15", num: "15", name: "Laptop lid decal", dims: "2000 x 1400", aspect: "10/7", category: "Product" },
-  { id: "prod-16", num: "16", name: "Skate deck graphic", dims: "1400 x 2000", aspect: "7/10", category: "Product" },
-  // Mobile 17-23
-  { id: "mob-17", num: "17", name: "iPhone lockscreen", dims: "1290 x 2796", aspect: "9/19", category: "Mobile" },
-  { id: "mob-18", num: "18", name: "Music player artwork", dims: "1290 x 2796", aspect: "9/19", category: "Mobile" },
-  { id: "mob-19", num: "19", name: "Mobile feed card", dims: "1290 x 2796", aspect: "9/19", category: "Mobile" },
-  { id: "mob-20", num: "20", name: "App store feature tile", dims: "1600 x 1200", aspect: "4/3", category: "Mobile" },
-  { id: "mob-21", num: "21", name: "Split phone duo", dims: "2000 x 1500", aspect: "4/3", category: "Mobile" },
-  { id: "mob-22", num: "22", name: "Stories full-bleed", dims: "1080 x 1920", aspect: "9/16", category: "Mobile" },
-  { id: "mob-23", num: "23", name: "Podcast cover mobile", dims: "1290 x 2796", aspect: "9/19", category: "Mobile" },
-  // Social 24-31
-  { id: "soc-24", num: "24", name: "Square post 1:1", dims: "1080 x 1080", aspect: "1/1", category: "Social" },
-  { id: "soc-25", num: "25", name: "Portrait post 4:5", dims: "1080 x 1350", aspect: "4/5", category: "Social" },
-  { id: "soc-26", num: "26", name: "X / Twitter header", dims: "1500 x 500", aspect: "3/1", category: "Social" },
-  { id: "soc-27", num: "27", name: "YouTube thumbnail", dims: "1280 x 720", aspect: "16/9", category: "Social" },
-  { id: "soc-28", num: "28", name: "OpenGraph share card", dims: "1200 x 630", aspect: "1200/630", category: "Social" },
-  { id: "soc-29", num: "29", name: "Carousel slide trio", dims: "1800 x 1080", aspect: "5/3", category: "Social" },
-  { id: "soc-30", num: "30", name: "Spotify canvas cover", dims: "1080 x 1920", aspect: "9/16", category: "Social" },
-  { id: "soc-31", num: "31", name: "Profile avatar crop", dims: "1000 x 1000", aspect: "1/1", category: "Social" },
-  // Print 32-39
-  { id: "prt-32", num: "32", name: "Gallery A2 framed poster", dims: "1654 x 2339", aspect: "3/4", category: "Print" },
-  { id: "prt-33", num: "33", name: "Risograph zine spread", dims: "2400 x 1600", aspect: "3/2", category: "Print" },
-  { id: "prt-34", num: "34", name: "Exhibition catalog cover", dims: "1600 x 2100", aspect: "4/5", category: "Print" },
-  { id: "prt-35", num: "35", name: "Heavy card business stack", dims: "1800 x 1200", aspect: "3/2", category: "Print" },
-  { id: "prt-36", num: "36", name: "Concert flyer wheatpaste", dims: "1600 x 2200", aspect: "8/11", category: "Print" },
-  { id: "prt-37", num: "37", name: "Postcard pair", dims: "1800 x 1350", aspect: "4/3", category: "Print" },
-  { id: "prt-38", num: "38", name: "Editorial magazine page", dims: "1700 x 2200", aspect: "17/22", category: "Print" },
-  { id: "prt-39", num: "39", name: "Sticker sheet die-cut", dims: "1600 x 1600", aspect: "1/1", category: "Print" },
-  // In the world 40-47
-  { id: "irl-40", num: "40", name: "Subway station lightbox", dims: "2200 x 1400", aspect: "11/7", category: "In the world" },
-  { id: "irl-41", num: "41", name: "Concrete street poster", dims: "1800 x 2200", aspect: "9/11", category: "In the world" },
-  { id: "irl-42", num: "42", name: "City billboard dusk", dims: "2400 x 1350", aspect: "16/9", category: "In the world" },
-  { id: "irl-43", num: "43", name: "Museum plinth frame", dims: "1800 x 1800", aspect: "1/1", category: "In the world" },
-  { id: "irl-44", num: "44", name: "Cafe window display", dims: "2000 x 1500", aspect: "4/3", category: "In the world" },
-  { id: "irl-45", num: "45", name: "Studio monitor desk", dims: "2200 x 1400", aspect: "11/7", category: "In the world" },
-  { id: "irl-46", num: "46", name: "LED marquee facade", dims: "2400 x 1350", aspect: "16/9", category: "In the world" },
-  { id: "irl-47", num: "47", name: "Kiosk transit screen", dims: "1400 x 2100", aspect: "2/3", category: "In the world" },
 ];
 
 export const FLOW_EFFECT_GROUPS: {
