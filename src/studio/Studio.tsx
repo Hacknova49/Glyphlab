@@ -112,7 +112,7 @@ import type {
   StudioState,
   WorkspaceMode,
 } from "./types";
-import { FlowWorkspace } from "./FlowWorkspace";
+import { Flow } from "../flow/Flow";
 
 const SUBJECT_NAMES = ["Jules", "Marcus", "Noah", "Yuki"] as const;
 const BW_MIX_LABELS = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"] as const;
@@ -125,7 +125,7 @@ interface StudioVariant {
   thumb: string;
 }
 
-export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: WorkspaceMode }) {
+export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode }) {
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -942,7 +942,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
 
   if (workspaceMode === "flow") {
     return (
-      <FlowWorkspace
+      <Flow
         studioState={state}
         activeLibraryItem={activeLibraryItem}
         uploadedUrl={uploadedUrl}
@@ -1510,8 +1510,14 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     value={state.styleId}
                     onChange={(e) => selectStyle(e.target.value)}
                   >
-                    {STYLES_CATALOG.map((s) => (
-                      <option key={s.id} value={s.id}>{s.name}</option>
+                    {STYLE_CATEGORIES.map((category) => (
+                      <optgroup key={category.id} label={category.label}>
+                        {STYLES_CATALOG
+                          .filter((style) => style.category === category.id)
+                          .map((style) => (
+                            <option key={style.id} value={style.id}>{style.name}</option>
+                          ))}
+                      </optgroup>
                     ))}
                   </select>
                   <button

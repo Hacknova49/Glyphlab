@@ -31,7 +31,7 @@ export const STYLE_CATEGORIES: { id: StyleCategoryId; label: string }[] = [
 
 export const STYLES_CATALOG: StyleDefinition[] = [
   // ASCII & Text (7)
-  { id: "characters", name: "Characters", category: "ascii-text", categoryLabel: "ASCII & Text", engine: "characters", tags: ["ascii", "text", "mono", "type"], glyph: "@#", suggested: true, supportsDepth: true, supportsLights: true },
+  { id: "characters", name: "Characters", category: "ascii-text", categoryLabel: "ASCII & Text", engine: "characters", tags: ["ascii", "text", "mono", "type"], glyph: "@#", suggested: true, supportsDepth: true, supportsLights: true, defaults: { characterSetName: "Standard", customChars: "@#S08Xx+=-;:. " } },
   { id: "block-chars", name: "Block", category: "ascii-text", categoryLabel: "ASCII & Text", engine: "characters", tags: ["unicode", "shade", "block"], glyph: "█▓", supportsDepth: true, supportsLights: true, defaults: { characterSetName: "Blocks", customChars: "█▓▒░ " } },
   { id: "dots", name: "Dots", category: "ascii-text", categoryLabel: "ASCII & Text", engine: "characters", tags: ["dots", "circles", "halftone"], glyph: "●◑", supportsDepth: true, supportsLights: true, defaults: { characterSetName: "Dots", customChars: "●◕◑◔○∙· " } },
   { id: "mixed", name: "Mixed", category: "ascii-text", categoryLabel: "ASCII & Text", engine: "characters", tags: ["mixed", "hybrid", "blocks"], glyph: "▤#", supportsDepth: true, supportsLights: true, defaults: { characterSetName: "Quadrants", customChars: "█▛▙▟▜▚▞▘@#x+:. " } },
@@ -307,11 +307,47 @@ export const DITHER_PALETTE_COLORS: Record<string, [number, number, number][]> =
 };
 
 export const FONT_GROUPS: { label: string; fonts: string[] }[] = [
-  { label: "Sans", fonts: ["Inter", "Poppins", "Montserrat", "Work Sans", "DM Sans", "Space Grotesk", "Archivo"] },
-  { label: "Display", fonts: ["Bebas Neue", "Anton", "Oswald", "Alfa Slab One", "Righteous", "Bungee"] },
-  { label: "Serif", fonts: ["Playfair Display", "Instrument Serif", "DM Serif Display", "Libre Baskerville", "Cormorant Garamond"] },
-  { label: "Mono", fonts: ["JetBrains Mono", "IBM Plex Mono", "Space Mono", "Courier Prime", "Roboto Mono"] },
-  { label: "Hand", fonts: ["Caveat", "Permanent Marker", "Shadows Into Light", "Pacifico"] },
+  {
+    label: "Sans",
+    fonts: [
+      "Inter", "Poppins", "Montserrat", "Work Sans", "DM Sans", "Space Grotesk", "Archivo",
+      "Manrope", "Plus Jakarta Sans", "Urbanist", "Outfit", "Nunito Sans", "Figtree", "Lexend",
+      "Rubik", "Raleway", "Source Sans 3", "Noto Sans", "Open Sans", "Lato",
+    ],
+  },
+  {
+    label: "Display",
+    fonts: [
+      "Bebas Neue", "Anton", "Oswald", "Alfa Slab One", "Righteous", "Bungee",
+      "Abril Fatface", "Archivo Black", "Black Ops One", "Bodoni Moda", "Cinzel",
+      "League Gothic", "Lilita One", "Monoton", "Passion One", "Russo One",
+      "Teko", "Titan One", "Ultra",
+    ],
+  },
+  {
+    label: "Serif",
+    fonts: [
+      "Playfair Display", "Instrument Serif", "DM Serif Display", "Libre Baskerville",
+      "Cormorant Garamond", "Lora", "Merriweather", "Noto Serif", "PT Serif",
+      "Source Serif 4", "Roboto Serif", "Bitter", "Crimson Pro", "Fraunces",
+    ],
+  },
+  {
+    label: "Mono",
+    fonts: [
+      "JetBrains Mono", "IBM Plex Mono", "Space Mono", "Courier Prime", "Roboto Mono",
+      "Fira Code", "Inconsolata", "Ubuntu Mono", "Source Code Pro", "Anonymous Pro",
+      "DM Mono", "Red Hat Mono", "Spline Sans Mono", "Victor Mono",
+    ],
+  },
+  {
+    label: "Hand",
+    fonts: [
+      "Caveat", "Permanent Marker", "Shadows Into Light", "Pacifico", "Kalam",
+      "Patrick Hand", "Comic Neue", "Indie Flower", "Satisfy", "Kaushan Script",
+      "Dancing Script", "Architects Daughter", "Gloria Hallelujah", "Rock Salt",
+    ],
+  },
 ];
 
 export const POST_FX_LIST: { id: PostFXId; label: string; category: "Post FX" }[] = [

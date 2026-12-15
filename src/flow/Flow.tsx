@@ -38,7 +38,7 @@ import {
   LIBRARY_ITEMS,
   STYLES_CATALOG,
   getStyleById,
-} from "./catalog";
+} from "../studio/catalog";
 import {
   applySingleFlowEffect,
   drawCoverImage,
@@ -49,9 +49,9 @@ import {
   recordRenderedVideo,
   renderEffectThumbnail,
   renderStudioCanvas,
-} from "./renderer";
-import { ColorPickerField, SelectField, SliderField, ToggleField, XYPadField } from "./StudioControls";
-import { ImageTrackControls, RetromanControls } from "./RetroTrackControls";
+} from "../studio/renderer";
+import { ColorPickerField, SelectField, SliderField, ToggleField, XYPadField } from "../studio/StudioControls";
+import { ImageTrackControls, RetromanControls } from "../studio/RetroTrackControls";
 import type {
   ExportDuration,
   ExportFormat,
@@ -63,12 +63,12 @@ import type {
   LibraryItem,
   PostFXId,
   StudioState,
-} from "./types";
+} from "../studio/types";
 
 const NODE_WIDTH = 316;
 const NODE_APPROX_HEIGHT = 320;
 
-export function FlowWorkspace({
+export function Flow({
   studioState,
   activeLibraryItem,
   uploadedUrl,

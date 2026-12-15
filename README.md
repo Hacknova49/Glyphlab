@@ -2,7 +2,7 @@
 
 Glyphlab is a browser-based image studio for character art, dithering, pixel textures, and print-inspired effects. Image and video previews are processed locally in the browser.
 
-The interface uses Tailwind CSS v4 with Vite, plus custom component styles in `src/App.css`.
+The interface uses Tailwind CSS v4 with Vite, plus custom component styles in `src/app/App.css`.
 
 ## Run locally
 
@@ -13,19 +13,28 @@ npm run dev
 
 Open the Vite URL shown in the terminal. `npm run build` creates the production site in `dist/`; `npm run preview` serves that build locally.
 
+Run `npm run typecheck` to validate the TypeScript application graph.
+
+## Project structure
+
+- `src/app/` — application routes and global app styles.
+- `src/components/` — shared UI components used by the app.
+- `src/studio/` — studio workspace, state, catalog, rendering, and controls.
+- `src/flow/` — flow workspace implementation.
+- `public/assets/aistudio/` — local image library assets and thumbnails.
+- `scripts/` — build-time asset generation.
+
 ## Studio features
 
 - Start with the included wallpaper or upload, drop, or paste an image; drag across the preview to bend the output. Videos are supported too.
 - Open and edit text documents, search within them, view document statistics, and render the text as artwork.
-- Explore 12 realtime styles and filter them by category.
+- Explore the style catalog and filter it by category.
 - Tune texture density, contrast, saturation, character sets, color palettes, themes, pixel scale, brightness, warp, jitter, glow, and finishing effects.
 - Shape the live render with backdrop modes, custom glyphs, blend and opacity controls, shadow/coverage tuning, blur, depth parallax and fog, animated glyph motion, up to four draggable lights, color filters and gradient maps, post-processing effects, and freehand/rectangle/ellipse masks.
 - **Retroman** dithering styles (Retro Bayer, Retro Floyd–Steinberg, Retro Atkinson, Retro Clustered Dot) with a multi-tone **Level** slider, scale, brightness/contrast and a two-colour ramp. Find them under Print & Paper.
 - **Image Track** blob-tracking HUD (Glitch & Signal): brightness-range detection, region count/size filter, box shapes and fill styles, straight/curved/snake/lightning links, dashed lines, center hub, coordinate/random/count labels and separate colours. Works on images and video, in both Studio and Flow.
 - Apply six built-in looks or describe a prompt to choose a local style-and-color recipe.
 - Use the Flow workspace at `/flow` to connect source, style, finishing, and output nodes.
-- Browse 734 animated ASCII pieces at `/motion`, with category and tag search, 11 character looks, custom glyphs, piece parameters, playback controls, and local PNG, GIF, and WebM export.
-- Copy an embed snippet for any selected animation or export it to common wallpaper and social-image sizes.
 - Export a PNG at 1×, 2×, or 3×, save a text rendering, or copy it to the clipboard.
 - Use `/` to focus the style search and `Escape` to dismiss a dialog.
 

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import Footer from "./Components/Footer";
-import MoodShowcase from "./Components/MoodShowcase";
+import Footer from "../components/Footer";
+import MoodShowcase from "../components/MoodShowcase";
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -35,9 +35,9 @@ import {
   ZoomOut,
 } from "lucide-react";
 import "./App.css";
-import "./studio/glyphlab.css";
-import TechText from "./Components/TechText.jsx";
-import { StudioWorkspace } from "./studio/StudioWorkspace";
+import "../studio/glyphlab.css";
+import TechText from "../components/TechText.jsx";
+import { Studio } from "../studio/Studio";
 
 const DEFAULT_IMAGE_URL = `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/cesar-rincon-XHVpWcr5grQ-unsplash_0d59cc39.webp`;
 const DEFAULT_IMAGE_NAME = "Monochrome Profile";
@@ -256,6 +256,7 @@ const RECIPES: { name: string; style: StyleName; color: string; note: string }[]
 ];
 
 const CATEGORIES = ["All", "ASCII & Text", "Pixel & Blocks", "Print & Paper", "Geometric", "Distort", "Blur & Focus", "Glitch & Signal", "Light & Color", "Glass", "Material & Texture"];
+const STYLE_CATEGORIES = CATEGORIES.filter((category) => category !== "All");
 const RAMP = " .,:;irsXA253hMHGS#9B&@";
 const CHARACTER_SETS: Record<CharacterSetName, string> = {
   Standard: RAMP,
@@ -1637,7 +1638,7 @@ function StudioPage() {
               })}
             </div>
             <div className="studio-tool-panel">
-              <div className="panel-title"><span>/ {activeTool.toUpperCase()}</span><select aria-label="Selected texture" value={style} onChange={(event) => selectStyle(event.target.value as StyleName)}>{STYLES.map((item) => <option key={item.name}>{item.name}</option>)}</select><button className="tiny-action" onClick={() => { setDensity(55); setContrast(58); setSaturation(92); setRenderOptions(DEFAULT_RENDER_OPTIONS); setStudioEffects(DEFAULT_STUDIO_EFFECTS); setCustomCharacters(""); }} aria-label="Reset adjustments"><RotateCcw size={13} /></button></div>
+              <div className="panel-title"><span>/ {activeTool.toUpperCase()}</span><select aria-label="Selected texture" value={style} onChange={(event) => selectStyle(event.target.value as StyleName)}>{STYLE_CATEGORIES.map((category) => <optgroup key={category} label={category}>{STYLES.filter((item) => item.category === category).map((item) => <option key={item.name}>{item.name}</option>)}</optgroup>)}</select><button className="tiny-action" onClick={() => { setDensity(55); setContrast(58); setSaturation(92); setRenderOptions(DEFAULT_RENDER_OPTIONS); setStudioEffects(DEFAULT_STUDIO_EFFECTS); setCustomCharacters(""); }} aria-label="Reset adjustments"><RotateCcw size={13} /></button></div>
 
               {activeTool === "Characters" && <>
                 <div className="control-section"><div className="control-heading"><span>Backdrop</span></div>
@@ -1646,7 +1647,7 @@ function StudioPage() {
                   <SliderControl label="Opacity" value={studioEffects.backdropOpacity} min={0} max={100} suffix="%" onChange={(value) => updateStudioEffects({ backdropOpacity: value })} />
                 </div>
                 <div className="control-section"><div className="control-heading"><span>Characters</span></div>
-                  <label className="advanced-select"><span>Style</span><select value={style} onChange={(event) => selectStyle(event.target.value as StyleName)}>{STYLES.map((item) => <option key={item.name}>{item.name}</option>)}</select></label>
+                  <label className="advanced-select"><span>Style</span><select value={style} onChange={(event) => selectStyle(event.target.value as StyleName)}>{STYLE_CATEGORIES.map((category) => <optgroup key={category} label={category}>{STYLES.filter((item) => item.category === category).map((item) => <option key={item.name}>{item.name}</option>)}</optgroup>)}</select></label>
                   <SliderControl label="Font size" value={studioEffects.fontSize} min={5} max={24} onChange={(value) => updateStudioEffects({ fontSize: value })} />
                   <label className="advanced-select"><span>Character set</span><select value={renderOptions.characterSet} onChange={(event) => updateRenderOptions({ characterSet: event.target.value as CharacterSetName })}>{Object.keys(CHARACTER_SETS).map((name) => <option key={name}>{name}</option>)}</select></label>
                   <label className="advanced-select"><span>Chars</span><input aria-label="Custom characters" placeholder="#$8BOX+=:." value={customCharacters} onChange={(event) => setCustomCharacters(event.target.value)} /></label>
@@ -1974,8 +1975,8 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<HomePage />} />
-      <Route path="/app" element={<StudioWorkspace initialMode="studio" />} />
-      <Route path="/flow" element={<StudioWorkspace initialMode="flow" />} />
+      <Route path="/app" element={<Studio initialMode="studio" />} />
+      <Route path="/flow" element={<Studio initialMode="flow" />} />
       <Route path="/community" element={<CommunityPage />} />
       <Route path="*" element={<HomePage />} />
     </Routes>
