@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const aistudioDir = path.resolve(rootDir, "public/assets/aistudio");
+const thumbnailDir = path.join(aistudioDir, "thumbnails");
 const VIRTUAL_ID = "virtual:aistudio-assets";
 const RESOLVED_ID = "\0" + VIRTUAL_ID;
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp"]);
@@ -39,12 +40,20 @@ function readImageSize(buf: Buffer): { width: number; height: number } {
         off += 2 + len;
       }
     }
-    // WebP (extended format)
+    // WebP (VP8X extended, VP8 lossy, VP8L lossless)
     if (buf.length > 30 && buf.toString("ascii", 0, 4) === "RIFF" && buf.toString("ascii", 8, 12) === "WEBP") {
-      if (buf.toString("ascii", 12, 16) === "VP8X") {
+      const chunk = buf.toString("ascii", 12, 16);
+      if (chunk === "VP8X") {
         const w = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
         const h = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
         return { width: w, height: h };
+      }
+      if (chunk === "VP8 ") {
+        return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+      }
+      if (chunk === "VP8L") {
+        const b = buf.readUInt32LE(21);
+        return { width: (b & 0x3fff) + 1, height: ((b >> 14) & 0x3fff) + 1 };
       }
     }
   } catch {
@@ -54,35 +63,49 @@ function readImageSize(buf: Buffer): { width: number; height: number } {
 }
 
 /**
- * Scans public/assets/aistudio at build/dev start and exposes the file list
- * (with pixel dimensions) through the `virtual:aistudio-assets` module.
+ * Scans public/assets/aistudio/thumbnails at build/dev start and exposes the
+ * list through the `virtual:aistudio-assets` module. Every image in the
+ * thumbnails folder becomes a library entry. If a full-resolution original with
+ * the same file name (any extension) exists in public/assets/aistudio it is used
+ * as the source image; otherwise the thumbnail itself is used.
  * In dev, folder changes invalidate the module and reload the page.
  */
 function aistudioAssetsPlugin(): Plugin {
   let moduleCode = "export const aistudioAssets = [];\n";
 
+  const isImage = (f: string) => IMAGE_EXTS.has(path.extname(f).toLowerCase());
+  const stemOf = (f: string) => path.parse(f).name.toLowerCase();
+  const sizeOf = (full: string) => {
+    try {
+      return readImageSize(fs.readFileSync(full));
+    } catch {
+      return { width: 0, height: 0 };
+    }
+  };
+
   const scan = () => {
-    const files = fs.existsSync(aistudioDir)
+    const thumbs = fs.existsSync(thumbnailDir)
       ? fs
-          .readdirSync(aistudioDir)
-          .filter((f) => IMAGE_EXTS.has(path.extname(f).toLowerCase()))
+          .readdirSync(thumbnailDir)
+          .filter(isImage)
           .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
       : [];
-    const entries = files.map((file) => {
-      let width = 0;
-      let height = 0;
-      try {
-        const size = readImageSize(fs.readFileSync(path.join(aistudioDir, file)));
-        width = size.width;
-        height = size.height;
-      } catch {
-        // unreadable file, keep zeros
+    const originals = new Map<string, string>();
+    if (fs.existsSync(aistudioDir)) {
+      for (const entry of fs.readdirSync(aistudioDir, { withFileTypes: true })) {
+        if (entry.isFile() && isImage(entry.name)) originals.set(stemOf(entry.name), entry.name);
       }
+    }
+    const entries = thumbs.map((thumb) => {
+      const original = originals.get(stemOf(thumb));
+      const thumbSize = sizeOf(path.join(thumbnailDir, thumb));
+      const size = original ? sizeOf(path.join(aistudioDir, original)) : thumbSize;
       return {
-        file,
-        thumb: `${path.parse(file).name}.webp`,
-        width,
-        height,
+        // path relative to public/assets/aistudio
+        file: original ?? `thumbnails/${thumb}`,
+        thumb,
+        width: size.width || thumbSize.width,
+        height: size.height || thumbSize.height,
       };
     });
     moduleCode = `export const aistudioAssets = ${JSON.stringify(entries)};\n`;

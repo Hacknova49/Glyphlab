@@ -55,6 +55,7 @@ export interface StyleDefinition {
 
 export type PropertyTab =
   | "Engine"
+  | "Edit"
   | "Depth"
   | "Animation"
   | "Lights"
@@ -245,7 +246,8 @@ export type PostFXId =
   | "ripple"
   | "polar"
   | "shear"
-  | "fragment";
+  | "fragment"
+  | "objectTrack";
 
 export interface PostFXParams {
   vignette: {
@@ -307,6 +309,18 @@ export interface PostFXParams {
   polar: { amount: number };
   shear: { amount: number };
   fragment: { offset: number };
+  objectTrack: {
+    rangeMin: number;
+    rangeMax: number;
+    maxObjects: number;
+    boundSize: number;
+    connectionRate: number;
+    lineStyle: TrackLineStyle;
+    showCoordinates: boolean;
+    showTrails: boolean;
+    color: string;
+    animationSpeed: number;
+  };
 }
 
 export interface TextOverlayLayer {
@@ -340,6 +354,9 @@ export interface CropState {
   w: number; // 0..1
   h: number; // 0..1
   rotation: number; // 0, 90, 180, 270
+  straighten: number; // -45..45 degrees
+  flipX: boolean;
+  flipY: boolean;
   ratio: string;
 }
 
@@ -383,6 +400,14 @@ export interface StudioState extends RetroTrackState {
   hideShadows: number; // 0..60
   brightness: number; // -100..100
   contrast: number; // -100..100
+  exposure: number; // -5..5 stops
+  highlights: number; // -100..100
+  shadows: number; // -100..100
+  whites: number; // -100..100
+  blacks: number; // -100..100
+  texture: number; // -100..100
+  clarity: number; // -100..100
+  dehaze: number; // -100..100
   // Blur group inside Engine
   blurType: BlurType;
   blurAmount: number; // 0..100
@@ -413,6 +438,8 @@ export interface StudioState extends RetroTrackState {
   gradientMap: string;
   grayscale: number; // 0..100
   invertImage: boolean;
+  blackAndWhite: boolean;
+  bwMix: [number, number, number, number, number, number, number, number];
   // Post FX
   postFXEnabled: Record<PostFXId, boolean>;
   postFXParams: PostFXParams;

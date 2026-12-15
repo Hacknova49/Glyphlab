@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { ArrowRight } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 import { DEFAULT_STUDIO_STATE, applyStyleDefaults, encodeShareState } from "../studio/catalog";
 
 interface MoodPreset {
@@ -29,58 +28,58 @@ const USE_CASE_TABS = [
 const MOOD_PRESETS: MoodPreset[] = [
   {
     id: "after-hours",
-    name: "After Hours",
-    treatment: "ASCII treatment",
+    name: "Monochrome Profile",
+    treatment: "ASCII portrait study",
     modeTag: "ASCII",
     glyph: "@#%+=:.",
     styleId: "characters",
     defaultCell: 10,
     defaultContrast: 24,
     renderKind: "ascii",
-    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/cesar-rincon-XHVpWcr5grQ-unsplash_0d59cc39.jpg`,
-    imageAlt: "Portrait with ASCII treatment",
+    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/cesar-rincon-XHVpWcr5grQ-unsplash_0d59cc39.webp`,
+    imageAlt: "Monochrome portrait transformed into ASCII",
     categoryId: "playlists",
   },
   {
     id: "golden-hour",
     name: "Anton Maksimov",
-    treatment: "Pixel treatment",
+    treatment: "Pixel portrait study",
     modeTag: "PIXEL",
     glyph: "▉ ▉ ▉",
     styleId: "pixel",
     defaultCell: 11,
     defaultContrast: 29,
     renderKind: "pixel",
-    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/anton-maksimov-5642-su-rr-o3AahhNQ-unsplash.jpg`,
-    imageAlt: "Portrait with pixel treatment",
+    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/anton-maksimov-5642-su-rr-o3AahhNQ-unsplash.webp`,
+    imageAlt: "Portrait transformed into chunky pixel art",
     categoryId: "posters",
   },
   {
     id: "pixel-radio",
-    name: "Cesar Rincon",
-    treatment: "Original Image treatment",
+    name: "Abdalrhman Abdelbasst",
+    treatment: "Original editorial portrait",
     modeTag: "ORIGINAL",
     glyph: "▉ ▉ ▉",
     styleId: "pixel",
     defaultCell: 11,
     defaultContrast: 28,
     renderKind: "pixel",
-    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/cesar-rincon-XHVpWcr5grQ-unsplash_0d59cc39.jpg`,
-    imageAlt: "Portrait with original image treatment",
+    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/abdalrhman-abdelbasst-v6ESsh27TNc-unsplash.jpg`,
+    imageAlt: "Editorial portrait shown without a treatment",
     categoryId: "fun",
   },
   {
     id: "blue-hour",
     name: "Wilmer Martinez",
-    treatment: "Dither treatment",
+    treatment: "Warm dither portrait",
     modeTag: "DITHER",
     glyph: "▦ ░ ▒ ▓",
     styleId: "dither",
     defaultCell: 2,
     defaultContrast: 110,
     renderKind: "dither",
-    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/wilmer-martinez-Lme2Ye2jVo8-unsplash.jpg`,
-    imageAlt: "Portrait with dither treatment",
+    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/wilmer-martinez-Lme2Ye2jVo8-unsplash.webp`,
+    imageAlt: "Portrait transformed into a warm dither print",
     categoryId: "profile",
   },
 ];
@@ -382,9 +381,6 @@ export default function MoodShowcase() {
                 Pick a mood, then make it <em>yours.</em>
               </h2>
             </div>
-            <Link to="/recipes" className="quiet-link whitespace-nowrap shrink-0">
-              Browse the looks <ArrowRight size={14} />
-            </Link>
           </div>
 
           <div className="showcase-grid">

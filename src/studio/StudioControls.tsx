@@ -251,7 +251,7 @@ export function PostFXPopover({
       <div className="pfx-pop-head">
         <span>/ {label.toUpperCase()}</span>
         <button type="button" className="gl-icon-btn" aria-label="Close effect settings" onClick={onClose}>
-          âœ•
+          ✕
         </button>
       </div>
       <div className="pfx-pop-body">
@@ -293,7 +293,7 @@ export function PostFXPopover({
               onChange={(centerX, centerY) => onUpdate("chromatic", { centerX, centerY })}
             />
             <SliderField label="Offset" value={params.chromatic.offset} min={0} max={25} onChange={(offset) => onUpdate("chromatic", { offset })} />
-            <SliderField label="Angle" value={params.chromatic.angle} min={0} max={360} suffix="Â°" onChange={(angle) => onUpdate("chromatic", { angle })} />
+            <SliderField label="Angle" value={params.chromatic.angle} min={0} max={360} suffix="°" onChange={(angle) => onUpdate("chromatic", { angle })} />
             <SliderField label="Radial" value={params.chromatic.radial} min={0} max={100} onChange={(radial) => onUpdate("chromatic", { radial })} />
           </>
         )}
@@ -370,7 +370,7 @@ export function PostFXPopover({
             <SliderField label="Focus (Zoom)" value={params.blur.focus} min={0} max={100} onChange={(focus) => onUpdate("blur", { focus })} />
             <SliderField label="Near (Progressive)" value={params.blur.near} min={0} max={100} onChange={(near) => onUpdate("blur", { near })} />
             <SliderField label="Far (Progressive)" value={params.blur.far} min={0} max={100} onChange={(far) => onUpdate("blur", { far })} />
-            <SliderField label="Angle (Progressive)" value={params.blur.angle} min={0} max={360} suffix="Â°" onChange={(angle) => onUpdate("blur", { angle })} />
+            <SliderField label="Angle (Progressive)" value={params.blur.angle} min={0} max={360} suffix="°" onChange={(angle) => onUpdate("blur", { angle })} />
           </>
         )}
         {effectId === "levels" && (
@@ -397,7 +397,7 @@ export function PostFXPopover({
         {effectId === "reduceNoise" && <SliderField label="Strength" value={params.reduceNoise.strength} min={0} max={100} onChange={(strength) => onUpdate("reduceNoise", { strength })} />}
         {effectId === "pinch" && <SliderField label="Amount" value={params.pinch.amount} min={0} max={100} onChange={(amount) => onUpdate("pinch", { amount })} />}
         {effectId === "spherize" && <SliderField label="Amount" value={params.spherize.amount} min={0} max={100} onChange={(amount) => onUpdate("spherize", { amount })} />}
-        {effectId === "twirl" && <SliderField label="Angle" value={params.twirl.angle} min={-180} max={180} suffix="Â°" onChange={(angle) => onUpdate("twirl", { angle })} />}
+        {effectId === "twirl" && <SliderField label="Angle" value={params.twirl.angle} min={-180} max={180} suffix="°" onChange={(angle) => onUpdate("twirl", { angle })} />}
         {effectId === "zigZag" && (
           <>
             <SliderField label="Amplitude" value={params.zigZag.amplitude} min={0} max={100} onChange={(amplitude) => onUpdate("zigZag", { amplitude })} />
@@ -413,6 +413,20 @@ export function PostFXPopover({
         {effectId === "polar" && <SliderField label="Amount" value={params.polar.amount} min={0} max={100} suffix="%" onChange={(amount) => onUpdate("polar", { amount })} />}
         {effectId === "shear" && <SliderField label="Amount" value={params.shear.amount} min={-100} max={100} onChange={(amount) => onUpdate("shear", { amount })} />}
         {effectId === "fragment" && <SliderField label="Offset" value={params.fragment.offset} min={0} max={100} onChange={(offset) => onUpdate("fragment", { offset })} />}
+        {effectId === "objectTrack" && (
+          <>
+            <SliderField label="Range Min" value={params.objectTrack.rangeMin} min={0} max={100} suffix="%" onChange={(rangeMin) => onUpdate("objectTrack", { rangeMin })} />
+            <SliderField label="Range Max" value={params.objectTrack.rangeMax} min={0} max={100} suffix="%" onChange={(rangeMax) => onUpdate("objectTrack", { rangeMax })} />
+            <SliderField label="Max Objects" value={params.objectTrack.maxObjects} min={1} max={120} onChange={(maxObjects) => onUpdate("objectTrack", { maxObjects })} />
+            <SliderField label="Frame Size" value={params.objectTrack.boundSize} min={20} max={300} suffix="%" onChange={(boundSize) => onUpdate("objectTrack", { boundSize })} />
+            <SliderField label="Connection Rate" value={params.objectTrack.connectionRate} min={0} max={100} suffix="%" onChange={(connectionRate) => onUpdate("objectTrack", { connectionRate })} />
+            <SelectField label="Line Style" value={params.objectTrack.lineStyle} options={["Straight", "Curved", "Snake", "Lightning"]} onChange={(lineStyle) => onUpdate("objectTrack", { lineStyle: lineStyle as PostFXParams["objectTrack"]["lineStyle"] })} />
+            <ToggleField label="Coordinates" checked={params.objectTrack.showCoordinates} onChange={(showCoordinates) => onUpdate("objectTrack", { showCoordinates })} />
+            <ToggleField label="Motion Trails" checked={params.objectTrack.showTrails} onChange={(showTrails) => onUpdate("objectTrack", { showTrails })} />
+            <ColorPickerField label="Track Colour" value={params.objectTrack.color} onChange={(color) => onUpdate("objectTrack", { color })} />
+            <SliderField label="Animation Speed" value={params.objectTrack.animationSpeed} min={0} max={3} step={0.1} onChange={(animationSpeed) => onUpdate("objectTrack", { animationSpeed })} />
+          </>
+        )}
       </div>
     </div>
   );

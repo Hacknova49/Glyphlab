@@ -169,6 +169,54 @@ function hexToRgb(hex: string): [number, number, number] {
   return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
 }
 
+function applyInteractiveLights(
+  source: HTMLCanvasElement,
+  state: StudioState,
+  width: number,
+  height: number
+): HTMLCanvasElement {
+  if (!state.lightsEnabled || state.lights.length === 0) return source;
+
+  const out = document.createElement("canvas");
+  out.width = width;
+  out.height = height;
+  const ctx = out.getContext("2d", { willReadFrequently: true })!;
+  ctx.drawImage(source, 0, 0);
+  const img = ctx.getImageData(0, 0, width, height);
+  const data = img.data;
+  const maxRadius = Math.max(width, height);
+
+  for (let i = 0; i < data.length; i += 4) {
+    const px = (i / 4) % width;
+    const py = Math.floor(i / 4 / width);
+    let r = data[i];
+    let g = data[i + 1];
+    let b = data[i + 2];
+
+    for (const light of state.lights) {
+      const dx = px - light.x * width;
+      const dy = py - light.y * height;
+      const radius = Math.max(20, (light.radius / 100) * maxRadius * 0.75);
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance >= radius) continue;
+
+      const falloff = 1 - distance / radius;
+      const amount = falloff * falloff * (light.intensity / 100);
+      const [lr, lg, lb] = hexToRgb(light.color || "#fff4d2");
+      r += (lr - r) * amount * 0.78;
+      g += (lg - g) * amount * 0.78;
+      b += (lb - b) * amount * 0.78;
+    }
+
+    data[i] = clampByte(r);
+    data[i + 1] = clampByte(g);
+    data[i + 2] = clampByte(b);
+  }
+
+  ctx.putImageData(img, 0, 0);
+  return out;
+}
+
 function sampleGradientMap(name: string, t: number): [number, number, number] {
   const stops = GRADIENT_MAP_STOPS[name];
   if (!stops || stops.length < 2) return [Math.round(t * 255), Math.round(t * 255), Math.round(t * 255)];
@@ -183,6 +231,121 @@ function sampleGradientMap(name: string, t: number): [number, number, number] {
     Math.round(a[1] + (b[1] - a[1]) * frac),
     Math.round(a[2] + (b[2] - a[2]) * frac),
   ];
+}
+
+function smoothstep(edge0: number, edge1: number, value: number): number {
+  const t = Math.max(0, Math.min(1, (value - edge0) / Math.max(0.0001, edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function applyLightcraftEditorAdjustments(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  state: StudioState
+) {
+  const img = ctx.getImageData(0, 0, width, height);
+  const d = img.data;
+  const exposure = Math.pow(2, state.exposure);
+  const highlights = state.highlights / 100;
+  const shadows = state.shadows / 100;
+  const whites = state.whites / 100;
+  const blacks = state.blacks / 100;
+  const texture = state.texture / 100;
+  const clarity = state.clarity / 100;
+  const dehaze = state.dehaze / 100;
+
+  for (let i = 0; i < d.length; i += 4) {
+    let r = d[i] * exposure;
+    let g = d[i + 1] * exposure;
+    let b = d[i + 2] * exposure;
+
+    let luma = (r * 0.2126 + g * 0.7152 + b * 0.0722) / 255;
+    const highlightMask = smoothstep(0.55, 1, luma);
+    const shadowMask = 1 - smoothstep(0, 0.45, luma);
+    const whiteMask = smoothstep(0.75, 1, luma);
+    const blackMask = 1 - smoothstep(0, 0.25, luma);
+    const tonalShift =
+      highlights * highlightMask * -38 +
+      shadows * shadowMask * 42 +
+      whites * whiteMask * 34 +
+      blacks * blackMask * -34;
+
+    r += tonalShift;
+    g += tonalShift;
+    b += tonalShift;
+
+    if (clarity !== 0) {
+      const midtone = 1 - Math.min(1, Math.abs(luma - 0.5) * 2);
+      const avg = (r + g + b) / 3;
+      const clarityAmount = clarity * midtone * 0.28;
+      r += (r - avg) * clarityAmount;
+      g += (g - avg) * clarityAmount;
+      b += (b - avg) * clarityAmount;
+    }
+
+    if (texture !== 0) {
+      const px = (i / 4) % width;
+      const py = Math.floor(i / 4 / width);
+      let neighborCount = 0;
+      let neighborAvg = 0;
+      const addNeighbor = (nx: number, ny: number) => {
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) return;
+        const ni = (ny * width + nx) * 4;
+        neighborAvg += (d[ni] + d[ni + 1] + d[ni + 2]) / 3;
+        neighborCount++;
+      };
+      addNeighbor(px - 1, py);
+      addNeighbor(px + 1, py);
+      addNeighbor(px, py - 1);
+      addNeighbor(px, py + 1);
+      if (neighborCount > 0) {
+        const detail = (r + g + b) / 3 - neighborAvg / neighborCount;
+        r += detail * texture * 0.24;
+        g += detail * texture * 0.24;
+        b += detail * texture * 0.24;
+      }
+    }
+
+    if (dehaze !== 0) {
+      const avg = (r + g + b) / 3;
+      const hazeAmount = dehaze * 0.34;
+      r = 128 + (r - 128) * (1 + hazeAmount);
+      g = 128 + (g - 128) * (1 + hazeAmount);
+      b = 128 + (b - 128) * (1 + hazeAmount);
+      const saturationBoost = 1 + dehaze * 0.22;
+      r = avg + (r - avg) * saturationBoost;
+      g = avg + (g - avg) * saturationBoost;
+      b = avg + (b - avg) * saturationBoost;
+    }
+
+    if (state.blackAndWhite) {
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const delta = max - min;
+      let hue = 0;
+      if (delta > 0) {
+        if (max === r) hue = ((g - b) / delta) * 60;
+        else if (max === g) hue = (2 + (b - r) / delta) * 60;
+        else hue = (4 + (r - g) / delta) * 60;
+        if (hue < 0) hue += 360;
+      }
+      const band = Math.round(hue / 45) % 8;
+      const saturation = delta / Math.max(1, max);
+      luma = (r * 0.2126 + g * 0.7152 + b * 0.0722) / 255;
+      luma += (state.bwMix[band] / 100) * saturation * 0.65;
+      const mono = clampByte(luma * 255);
+      r = mono;
+      g = mono;
+      b = mono;
+    }
+
+    d[i] = clampByte(r);
+    d[i + 1] = clampByte(g);
+    d[i + 2] = clampByte(b);
+  }
+
+  ctx.putImageData(img, 0, 0);
 }
 
 function nearestPaletteColor(r: number, g: number, b: number, palette: [number, number, number][]): [number, number, number] {
@@ -237,16 +400,14 @@ export function prepareCroppedColorSource(
 
   ctx.save();
   ctx.filter = filterChain || "none";
-  const rot = ((state.crop.rotation % 360) + 360) % 360;
-  if (rot !== 0) {
-    ctx.translate(targetW / 2, targetH / 2);
-    ctx.rotate((rot * Math.PI) / 180);
-    const dw = rot === 90 || rot === 270 ? targetH : targetW;
-    const dh = rot === 90 || rot === 270 ? targetW : targetH;
-    ctx.drawImage(source, sx, sy, cw, ch, -dw / 2, -dh / 2, dw, dh);
-  } else {
-    ctx.drawImage(source, sx, sy, cw, ch, 0, 0, targetW, targetH);
-  }
+  const rot = (((state.crop.rotation + state.crop.straighten) % 360) + 360) % 360;
+  ctx.translate(targetW / 2, targetH / 2);
+  ctx.rotate((rot * Math.PI) / 180);
+  ctx.scale(state.crop.flipX ? -1 : 1, state.crop.flipY ? -1 : 1);
+  const quarterTurn = state.crop.rotation === 90 || state.crop.rotation === 270;
+  const dw = quarterTurn ? targetH : targetW;
+  const dh = quarterTurn ? targetW : targetH;
+  ctx.drawImage(source, sx, sy, cw, ch, -dw / 2, -dh / 2, dw, dh);
   ctx.restore();
 
   if (pf?.tint) {
@@ -265,6 +426,8 @@ export function prepareCroppedColorSource(
     ctx.fillRect(0, 0, targetW, targetH);
     ctx.restore();
   }
+
+  applyLightcraftEditorAdjustments(ctx, targetW, targetH, state);
 
   if (state.vibrance !== 0 || state.gradientMap !== "None") {
     const img = ctx.getImageData(0, 0, targetW, targetH);
@@ -403,7 +566,7 @@ function renderDitherEngine(
   const threshBias = (state.ditherThreshold - 50) / 100;
 
   let palette: [number, number, number][] | null =
-    state.ditherPalette === "Original colours (preserve)"
+    state.gradientMap !== "None" || state.ditherPalette === "Original colours (preserve)"
       ? null
       : state.ditherPalette === "Custom palette…"
         ? state.customPaletteHex
@@ -887,6 +1050,47 @@ export function applyPostFXChain(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
   }
+
+  // 10. Object / point-of-interest tracking HUD
+  if (isOn("objectTrack")) {
+    const snap = document.createElement("canvas");
+    snap.width = w;
+    snap.height = h;
+    snap.getContext("2d")!.drawImage(canvas, 0, 0);
+    const t = p.objectTrack;
+    const trackState: StudioState = {
+      ...state,
+      animationEnabled: t.animationSpeed > 0,
+      trackShowSource: true,
+      trackRangeMin: t.rangeMin,
+      trackRangeMax: t.rangeMax,
+      trackInvert: false,
+      trackShape: "Rectangle",
+      trackRegionStyle: "Corners",
+      trackFilterMode: "Count",
+      trackBlobCount: t.maxObjects,
+      trackBoundSize: t.boundSize,
+      trackSameSize: false,
+      trackStroke: 1.5,
+      trackConnection: "Nearest",
+      trackConnRate: t.connectionRate,
+      trackHub: false,
+      trackLineStyle: t.lineStyle,
+      trackDashed: t.showTrails,
+      trackDashSize: 7,
+      trackGapSize: 5,
+      trackCrazy: t.animationSpeed > 0 ? 18 : 0,
+      trackText: t.showCoordinates,
+      trackTextContent: "Position",
+      trackTextPosition: "Above",
+      trackFontSize: 12,
+      trackSeparateColors: false,
+      trackFrameColor: t.color,
+      trackLineColor: t.color,
+      trackTextColor: t.color,
+    };
+    renderImageTrackEngine(ctx, snap, w, h, trackState, timeMs * t.animationSpeed);
+  }
 }
 
 export function renderTextLayers(
@@ -895,18 +1099,44 @@ export function renderTextLayers(
   h: number,
   layers: TextOverlayLayer[]
 ) {
+  const wrapLine = (text: string, maxWidth: number, ctx: CanvasRenderingContext2D): string[] => {
+    const words = text.trim().split(/\s+/);
+    if (words.length === 0) return [""];
+    const lines: string[] = [];
+    let line = "";
+    words.forEach((word) => {
+      const candidate = line ? `${line} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth || !line) {
+        line = candidate;
+        return;
+      }
+      lines.push(line);
+      line = word;
+    });
+    if (line) lines.push(line);
+    return lines;
+  };
+
   for (const layer of layers) {
     if (!layer.enabled || !layer.text.trim()) continue;
     ctx.save();
     ctx.globalAlpha = layer.opacity / 100;
-    const fontSizePx = Math.max(10, (layer.size / 100) * h);
+    const maxWidth = Math.max(20, (layer.widthPct / 100) * w);
+    let fontSizePx = Math.max(10, (layer.size / 100) * h);
     ctx.font = `${layer.italic ? "italic " : ""}${layer.weight} ${fontSizePx}px "${layer.font}", Inter, sans-serif`;
+    const rawLines = layer.text.replace(/\r/g, "").split("\n");
+    let lines = rawLines.flatMap((line) => wrapLine(line, maxWidth, ctx));
+    const widest = Math.max(1, ...lines.map((line) => ctx.measureText(line).width));
+    if (widest > maxWidth) {
+      fontSizePx = Math.max(10, fontSizePx * (maxWidth / widest));
+      ctx.font = `${layer.italic ? "italic " : ""}${layer.weight} ${fontSizePx}px "${layer.font}", Inter, sans-serif`;
+      lines = rawLines.flatMap((line) => wrapLine(line, maxWidth, ctx));
+    }
     ctx.textAlign = layer.align;
     ctx.textBaseline = "middle";
 
     const cx = (layer.x / 100) * w;
     const cy = (layer.y / 100) * h;
-    const lines = layer.text.split("\n");
     const lineHeight = fontSizePx * 1.15;
     const totalH = lines.length * lineHeight;
     const startY = cy - totalH / 2 + lineHeight / 2;
@@ -977,6 +1207,7 @@ export function renderStudioCanvas(
   if (!ctx) return;
 
   const prepared = prepareCroppedColorSource(source, state, outW, outH);
+  const engineSource = applyInteractiveLights(prepared, state, outW, outH);
   const styleDef = getStyleById(state.styleId);
 
   // 1. Backdrop
@@ -1000,11 +1231,11 @@ export function renderStudioCanvas(
   const engine = styleDef.engine;
 
   if (engine === "dither") {
-    renderDitherEngine(ctx, prepared, outW, outH, state);
+    renderDitherEngine(ctx, engineSource, outW, outH, state);
   } else if (engine === "retroman") {
-    renderRetromanEngine(ctx, prepared, outW, outH, state);
+    renderRetromanEngine(ctx, engineSource, outW, outH, state);
   } else if (engine === "track") {
-    renderImageTrackEngine(ctx, prepared, outW, outH, state, timeMs);
+    renderImageTrackEngine(ctx, engineSource, outW, outH, state, timeMs);
   } else if (engine === "characters" || engine === "asciiStudio" || engine === "keycap" || engine === "disco") {
     const fontSize = Math.max(3, Math.min(80, state.fontSize));
     const cellH = Math.max(4, fontSize * 1.12);
@@ -1016,7 +1247,7 @@ export function renderStudioCanvas(
     sample.width = cols;
     sample.height = rows;
     const sCtx = sample.getContext("2d", { willReadFrequently: true })!;
-    sCtx.drawImage(prepared, 0, 0, cols, rows);
+    sCtx.drawImage(engineSource, 0, 0, cols, rows);
     const px = sCtx.getImageData(0, 0, cols, rows).data;
 
     const chars = Array.from(state.customChars || ALL_CHARACTER_SETS[state.characterSetName] || "@#S08Xx+=-;:. ");
@@ -1113,7 +1344,7 @@ export function renderStudioCanvas(
     sample.width = cols;
     sample.height = rows;
     const sCtx = sample.getContext("2d", { willReadFrequently: true })!;
-    sCtx.drawImage(prepared, 0, 0, cols, rows);
+    sCtx.drawImage(engineSource, 0, 0, cols, rows);
     const px = sCtx.getImageData(0, 0, cols, rows).data;
 
     for (let y = 0; y < rows; y++) {
@@ -1177,7 +1408,7 @@ export function renderStudioCanvas(
     }
   } else {
     // Rich category-specific procedural shaders for Geometric, Print, Distort, Blur, Glitch, Light & Color, Glass, Material
-    renderExtendedStyleEngine(ctx, prepared, outW, outH, state, timeMs);
+    renderExtendedStyleEngine(ctx, engineSource, outW, outH, state, timeMs);
   }
 
   // 3. Depth Fog
@@ -1187,25 +1418,6 @@ export function renderStudioCanvas(
     fogGrad.addColorStop(1, `rgba(180,210,235,${(state.depthFog / 100) * 0.55})`);
     ctx.fillStyle = fogGrad;
     ctx.fillRect(0, 0, outW, outH);
-  }
-
-  // 4. Interactive Lights
-  if (state.lightsEnabled && state.lights.length > 0) {
-    ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    for (const light of state.lights) {
-      const lx = light.x * outW;
-      const ly = light.y * outH;
-      const rad = Math.max(20, (light.radius / 100) * Math.max(outW, outH) * 0.75);
-      const [lr, lg, lb] = hexToRgb(light.color || "#fff4d2");
-      const alpha = light.intensity / 100;
-      const g = ctx.createRadialGradient(lx, ly, 0, lx, ly, rad);
-      g.addColorStop(0, `rgba(${lr},${lg},${lb},${alpha})`);
-      g.addColorStop(1, `rgba(${lr},${lg},${lb},0)`);
-      ctx.fillStyle = g;
-      ctx.fillRect(0, 0, outW, outH);
-    }
-    ctx.restore();
   }
 
   // 5. Engine Blur
@@ -1240,29 +1452,49 @@ export function renderStudioCanvas(
   // 7. Mask
   if (state.maskEnabled) {
     if (maskCanvas) {
-      ctx.save();
+      const styled = document.createElement("canvas");
+      styled.width = outW;
+      styled.height = outH;
+      styled.getContext("2d")!.drawImage(canvas, 0, 0);
+
+      let maskForBlend = maskCanvas;
       if (state.maskInvert) {
-        const inv = document.createElement("canvas");
-        inv.width = outW;
-        inv.height = outH;
-        const invCtx = inv.getContext("2d")!;
-        invCtx.fillStyle = "#ffffff";
-        invCtx.fillRect(0, 0, outW, outH);
-        invCtx.globalCompositeOperation = "destination-out";
-        invCtx.drawImage(maskCanvas, 0, 0, outW, outH);
-        ctx.globalCompositeOperation = "destination-in";
-        ctx.drawImage(inv, 0, 0);
-      } else {
-        ctx.globalCompositeOperation = "destination-in";
-        ctx.drawImage(maskCanvas, 0, 0, outW, outH);
+        const inverse = document.createElement("canvas");
+        inverse.width = outW;
+        inverse.height = outH;
+        const inverseCtx = inverse.getContext("2d")!;
+        inverseCtx.fillStyle = "#ffffff";
+        inverseCtx.fillRect(0, 0, outW, outH);
+        inverseCtx.globalCompositeOperation = "destination-out";
+        inverseCtx.drawImage(maskCanvas, 0, 0, outW, outH);
+        maskForBlend = inverse;
       }
+
+      const maskedStyled = document.createElement("canvas");
+      maskedStyled.width = outW;
+      maskedStyled.height = outH;
+      const maskedCtx = maskedStyled.getContext("2d")!;
+      maskedCtx.drawImage(styled, 0, 0);
+      maskedCtx.globalCompositeOperation = "destination-in";
+      maskedCtx.drawImage(maskForBlend, 0, 0, outW, outH);
+
+      ctx.save();
+      ctx.clearRect(0, 0, outW, outH);
+      ctx.drawImage(prepared, 0, 0);
+      ctx.drawImage(maskedStyled, 0, 0);
       ctx.restore();
 
       if (state.maskShowOverlay) {
+        const overlay = document.createElement("canvas");
+        overlay.width = outW;
+        overlay.height = outH;
+        const overlayCtx = overlay.getContext("2d")!;
+        overlayCtx.fillStyle = "rgba(255, 56, 92, 0.25)";
+        overlayCtx.fillRect(0, 0, outW, outH);
+        overlayCtx.globalCompositeOperation = "destination-in";
+        overlayCtx.drawImage(maskCanvas, 0, 0, outW, outH);
         ctx.save();
-        ctx.globalCompositeOperation = "source-atop";
-        ctx.fillStyle = "rgba(255, 56, 92, 0.25)";
-        ctx.fillRect(0, 0, outW, outH);
+        ctx.drawImage(overlay, 0, 0);
         ctx.restore();
       }
     } else if (!state.maskInvert) {
@@ -1610,6 +1842,14 @@ export function renderStyleThumbnail(styleId: string, onLoad?: () => void): stri
     hideShadows: 30,
     brightness: 0,
     contrast: 20,
+    exposure: 0,
+    highlights: 0,
+    shadows: 0,
+    whites: 0,
+    blacks: 0,
+    texture: 0,
+    clarity: 0,
+    dehaze: 0,
     blurType: "Off",
     blurAmount: 0,
     depthEnabled: false,
@@ -1635,6 +1875,8 @@ export function renderStyleThumbnail(styleId: string, onLoad?: () => void): stri
     gradientMap: "None",
     grayscale: 0,
     invertImage: false,
+    blackAndWhite: false,
+    bwMix: [0, 0, 0, 0, 0, 0, 0, 0],
     postFXEnabled: {} as Record<PostFXId, boolean>,
     postFXParams: {} as never,
     maskEnabled: false,
@@ -1644,7 +1886,7 @@ export function renderStyleThumbnail(styleId: string, onLoad?: () => void): stri
     maskInvert: false,
     textLayers: [],
     activeTextId: null,
-    crop: { x: 0, y: 0, w: 1, h: 1, rotation: 0, ratio: "Free" },
+    crop: { x: 0, y: 0, w: 1, h: 1, rotation: 0, straighten: 0, flipX: false, flipY: false, ratio: "Free" },
     styleIntensity: 65,
     styleScale: 8,
     styleDetail: 65,

@@ -429,7 +429,7 @@ export function FlowWorkspace({
       };
       pushGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
       setSelectedNodeId(newNode.id);
-      setToast(`Added ${parsed.label} node â€” wire its ports to apply`);
+      setToast(`Added ${parsed.label} node — wire its ports to apply`);
     } else if (stylePayload) {
       const newNode: FlowNode = {
         id: `style-${Date.now()}`,
@@ -479,7 +479,7 @@ export function FlowWorkspace({
       pushGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
       setSelectedNodeId(newNode.id);
       setMobileEffectsOpen(false);
-      setToast(`Added ${fx.label} node â€” wire its ports to apply`);
+      setToast(`Added ${fx.label} node — wire its ports to apply`);
     },
     [getVisibleSpawnPos, pushGraph]
   );
@@ -1094,7 +1094,7 @@ export function FlowWorkspace({
                             {tab === "Depth" && (
                               <div className="fl-tab-controls">
                                 <div className="gl-notice-card">
-                                  <p>DepthAI Â· Estimates local depth for parallax & fog.</p>
+                                  <p>DepthAI · Estimates local depth for parallax & fog.</p>
                                 </div>
                                 <ToggleField label="Depth Effects" checked={cfg.depthEnabled} onChange={(depthEnabled) => patchStyle({ depthEnabled })} />
                               </div>
@@ -1175,6 +1175,7 @@ export function FlowWorkspace({
                               if (k === "positionX" || k === "positionY" || k === "centerX" || k === "centerY") return null;
                               if (typeof v === "number") {
                                 const isFraction = k === "midtone" || k === "gamma" || k === "gain";
+                                const isDecimal = k === "animationSpeed";
                                 const min =
                                   k === "vibrance"
                                     ? -100
@@ -1188,7 +1189,13 @@ export function FlowWorkspace({
                                             ? 130
                                             : 0;
                                 const max =
-                                  k === "saturation"
+                                  k === "maxObjects"
+                                    ? 120
+                                    : k === "boundSize"
+                                      ? 300
+                                      : k === "animationSpeed"
+                                        ? 3
+                                        : k === "saturation"
                                     ? 200
                                     : k === "hue"
                                       ? 180
@@ -1210,7 +1217,18 @@ export function FlowWorkspace({
                                     value={v}
                                     min={min}
                                     max={max}
-                                    step={isFraction ? 0.05 : 1}
+                                    step={isFraction ? 0.05 : isDecimal ? 0.1 : 1}
+                                    onChange={(nv) => setParam(k, nv)}
+                                  />
+                                );
+                              }
+                              if (typeof v === "boolean") {
+                                if (k !== "showCoordinates" && k !== "showTrails") return null;
+                                return (
+                                  <ToggleField
+                                    key={k}
+                                    label={k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase())}
+                                    checked={v}
                                     onChange={(nv) => setParam(k, nv)}
                                   />
                                 );
@@ -1227,6 +1245,8 @@ export function FlowWorkspace({
                                     options={
                                       k === "shape"
                                         ? ["Round", "Rectangular"]
+                                        : k === "lineStyle"
+                                          ? ["Straight", "Curved", "Snake", "Lightning"]
                                         : k === "colour"
                                           ? ["From image", "Black", "White"]
                                           : ["Dots", "Squares", "Lines"]
@@ -1261,7 +1281,7 @@ export function FlowWorkspace({
                           }}
                         >
                           <span>{node.outputRatio ?? "1:1"}</span>
-                          <span>{node.outputWidth ?? 1000} Ã— {node.outputHeight ?? 1000}</span>
+                          <span>{node.outputWidth ?? 1000} × {node.outputHeight ?? 1000}</span>
                         </button>
                         {ratioPopNodeId === node.id && (
                           <div className="fl-ratio__pop">
@@ -1330,7 +1350,7 @@ export function FlowWorkspace({
                             <div className="fl-ratio-lbl">Exact size</div>
                             <div className="fl-ratio-exact">
                               <input type="number" value={customW} onChange={(e) => setCustomW(e.target.value)} aria-label="Width" />
-                              <span>Ã—</span>
+                              <span>×</span>
                               <input type="number" value={customH} onChange={(e) => setCustomH(e.target.value)} aria-label="Height" />
                               <button
                                 type="button"
@@ -1394,7 +1414,7 @@ export function FlowWorkspace({
                     <div className="gl-slider-head">
                       <span className="export-pop-label">RESOLUTION</span>
                       <span className="gl-readout">
-                        {(primaryOutputNode?.outputWidth ?? 1000) * exportScale} Ã— {(primaryOutputNode?.outputHeight ?? 1000) * exportScale} px
+                        {(primaryOutputNode?.outputWidth ?? 1000) * exportScale} × {(primaryOutputNode?.outputHeight ?? 1000) * exportScale} px
                       </span>
                     </div>
                     <div className="gl-export-grid-4">
@@ -1405,7 +1425,7 @@ export function FlowWorkspace({
                           className={`gl-exp-opt ${exportScale === sc ? "active" : ""}`}
                           onClick={() => setExportScale(sc)}
                         >
-                          {sc}Ã—
+                          {sc}×
                         </button>
                       ))}
                     </div>
@@ -1467,7 +1487,7 @@ export function FlowWorkspace({
                             tempCanvas.width = gifW;
                             tempCanvas.height = gifH;
                             const ctx = tempCanvas.getContext("2d", { willReadFrequently: true })!;
-                            setToast("Rendering Flow GIF Â· 0%");
+                            setToast("Rendering Flow GIF · 0%");
 
                             await encodeGif(
                               frameCount,
@@ -1483,7 +1503,7 @@ export function FlowWorkspace({
                                 return ctx.getImageData(0, 0, gifW, gifH).data;
                               },
                               "glyphlab-flow.gif",
-                              (p) => setToast(`Rendering Flow GIF Â· ${Math.round(p * 100)}%`)
+                              (p) => setToast(`Rendering Flow GIF · ${Math.round(p * 100)}%`)
                             );
                             setToast(`Exported Flow GIF (${exportDuration}s)`);
                           } else if (exportFormat === "MP4") {
@@ -1491,7 +1511,7 @@ export function FlowWorkspace({
                             const scale = Math.min(exportScale, targetMax / Math.max(outW, outH));
                             const recW = Math.max(2, Math.round(outW * scale) & ~1);
                             const recH = Math.max(2, Math.round(outH * scale) & ~1);
-                            setToast("Rendering Flow video Â· 0%");
+                            setToast("Rendering Flow video · 0%");
                             const ext = await recordRenderedVideo({
                               width: recW,
                               height: recH,
@@ -1502,13 +1522,13 @@ export function FlowWorkspace({
                                 ctx.imageSmoothingEnabled = true;
                                 ctx.drawImage(frame, 0, 0, w, h);
                               },
-                              onProgress: (p) => setToast(`Rendering Flow video Â· ${Math.round(p * 100)}%`),
+                              onProgress: (p) => setToast(`Rendering Flow video · ${Math.round(p * 100)}%`),
                               signal: abortController?.signal,
                             });
                             setToast(
                               ext === "mp4"
                                 ? `Exported Flow MP4 (${exportDuration}s)`
-                                : "MP4 unsupported here â€” exported Flow WebM instead."
+                                : "MP4 unsupported here — exported Flow WebM instead."
                             );
                           }
                         } catch (err) {
@@ -1526,7 +1546,7 @@ export function FlowWorkspace({
                         const fullCanvas = evaluateNodeChain(outNode.id, outW, outH, 0);
                         exportStudioOutput(fullCanvas, exportFormat, exportScale, studioState, "glyphlab-flow");
                         setExportOpen(false);
-                        setToast(`Exported Flow ${exportFormat} (${exportScale}Ã—)`);
+                        setToast(`Exported Flow ${exportFormat} (${exportScale}×)`);
                       }
                     }}
                   >
@@ -1559,7 +1579,7 @@ export function FlowWorkspace({
                   if (!outNode) return;
                   const fullCanvas = evaluateNodeChain(outNode.id, outNode.outputWidth ?? 1000, outNode.outputHeight ?? 1000);
                   exportStudioOutput(fullCanvas, "PNG", 2, studioState, "glyphlab-flow");
-                  setToast("Exported Flow PNG (2Ã—)");
+                  setToast("Exported Flow PNG (2×)");
                 }}
               >
                 <Download size={13} />

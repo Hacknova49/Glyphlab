@@ -39,8 +39,8 @@ import "./studio/glyphlab.css";
 import TechText from "./Components/TechText.jsx";
 import { StudioWorkspace } from "./studio/StudioWorkspace";
 
-const DEFAULT_IMAGE_URL = `${import.meta.env.BASE_URL}assets/aistudio/ville-kaisla-HNCSCpWrVJA-unsplash_fe71e6ef.jpg`;
-const DEFAULT_IMAGE_NAME = "Garage Audi R8";
+const DEFAULT_IMAGE_URL = `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/cesar-rincon-XHVpWcr5grQ-unsplash_0d59cc39.webp`;
+const DEFAULT_IMAGE_NAME = "Monochrome Profile";
 
 
 type StudioTab = "Realtime" | "Generative";
@@ -1083,7 +1083,6 @@ function Header({ studio = false, flow = false }: { studio?: boolean; flow?: boo
       <nav className={menuOpen ? "top-links open" : "top-links"}>
         <Link to="/app" className={studio ? "top-link active" : "top-link"}>Studio</Link>
         <Link to="/flow" className={flow ? "top-link active" : "top-link"}>Flow</Link>
-        <Link to="/recipes" className="top-link">Looks</Link>
       </nav>
       <div className="top-actions">
         <Link to="/app" className="top-cta">Open studio <ArrowRight size={14} /></Link>
@@ -1958,11 +1957,6 @@ function SliderControl({ label, value, min, max, suffix = "", onChange }: { labe
   return <div className="range-control"><div className="control-heading"><label>{label}</label><span className="hex-label">{value}{suffix}</span></div><input type="range" min={min} max={max} value={value} onChange={(event) => onChange(Number(event.target.value))} aria-label={label} /></div>;
 }
 
-function RecipesPage() {
-  const navigate = useNavigate();
-  return <div className="marketing"><Header /><main className="directory-page"><Link to="/" className="back-link"><ArrowLeft size={14} /> Home</Link><span className="eyebrow">A STARTING POINT, NOT A RULEBOOK</span><h1>Little recipes for <em>big moods.</em></h1><p>Pick a treatment and open it in the studio. Your own photo will make it yours.</p><div className="directory-grid">{RECIPES.map((recipe, index) => <button key={recipe.name} className={`recipe-card recipe-${index}`} onClick={() => navigate(`/app?style=${recipe.style}&color=${encodeURIComponent(recipe.color)}`)}><span className="recipe-art" style={{ color: recipe.color }}>{recipe.style === "ASCII" ? "@#%+=:." : recipe.style === "Dither" ? "░▒▓▒░" : recipe.style === "Pixel" ? "▉ ▉ ▉" : recipe.style === "Mosaic" ? "◇ ◆ ◇" : recipe.style === "LEGO" ? "▦ ▦ ▦" : "⌁ ╳ ⌁"}</span><span className="recipe-name">{recipe.name}</span><span className="recipe-note">{recipe.note}</span><span className="recipe-use">Open in studio <ArrowRight size={12} /></span></button>)}</div></main><Footer /></div>;
-}
-
 function CommunityPage() {
   const navigate = useNavigate();
   const examples = [
@@ -1982,7 +1976,6 @@ function AppRoutes() {
       <Route path="/" element={<HomePage />} />
       <Route path="/app" element={<StudioWorkspace initialMode="studio" />} />
       <Route path="/flow" element={<StudioWorkspace initialMode="flow" />} />
-      <Route path="/recipes" element={<RecipesPage />} />
       <Route path="/community" element={<CommunityPage />} />
       <Route path="*" element={<HomePage />} />
     </Routes>

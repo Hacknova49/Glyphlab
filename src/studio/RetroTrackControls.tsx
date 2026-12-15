@@ -1,7 +1,7 @@
 import { SelectField, SliderField, ToggleField, ColorPickerField } from "./StudioControls";
 import type { RetroAlgorithm, StudioState } from "./types";
 
-export const RETRO_ALGORITHMS: RetroAlgorithm[] = ["Bayer 8Ã—8", "Floydâ€“Steinberg", "Atkinson", "Clustered Dot"];
+export const RETRO_ALGORITHMS: RetroAlgorithm[] = ["Bayer 8×8", "Floyd–Steinberg", "Atkinson", "Clustered Dot"];
 
 interface Props {
   state: StudioState;

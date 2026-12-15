@@ -1,4 +1,4 @@
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
+import { mkdir, readdir, stat } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 
@@ -12,7 +12,6 @@ await mkdir(thumbnailDir, { recursive: true });
 const sourceFiles = (await readdir(sourceDir, { withFileTypes: true }))
   .filter((entry) => entry.isFile() && supportedExtensions.has(path.extname(entry.name).toLowerCase()))
   .map((entry) => entry.name);
-const sourceNames = new Set(sourceFiles.map((file) => `${path.parse(file).name}.webp`));
 
 await Promise.all(
   sourceFiles.map(async (file) => {
@@ -37,8 +36,7 @@ await Promise.all(
   })
 );
 
-const staleFiles = (await readdir(thumbnailDir))
-  .filter((file) => file.endsWith(".webp") && !sourceNames.has(file));
-await Promise.all(staleFiles.map((file) => rm(path.join(thumbnailDir, file))));
+// Thumbnails without a matching original are kept on purpose: the library is built
+// from whatever is in the thumbnails folder.
 
 console.log(`Prepared ${sourceFiles.length} library thumbnails.`);

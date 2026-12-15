@@ -115,6 +115,7 @@ import type {
 import { FlowWorkspace } from "./FlowWorkspace";
 
 const SUBJECT_NAMES = ["Jules", "Marcus", "Noah", "Yuki"] as const;
+const BW_MIX_LABELS = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"] as const;
 
 interface StudioVariant {
   id: string;
@@ -182,8 +183,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
 
   // Source image / video
   const [activeLibraryItem, setActiveLibraryItem] = useState<LibraryItem>(() => {
-    const params = new URLSearchParams(location.search);
-    return params.get("demo") === "1" ? LIBRARY_ITEMS[0] : LIBRARY_ITEMS[1];
+    return LIBRARY_ITEMS.find((item) => item.id === "cesar-portrait") ?? LIBRARY_ITEMS[0];
   });
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
   const [uploadedIsVideo, setUploadedIsVideo] = useState(false);
@@ -246,7 +246,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [librarySearch, setLibrarySearch] = useState("");
   const [libraryCategory, setLibraryCategory] = useState<"All" | "Landscape" | "Portrait" | "Square">("All");
-  const [libraryDensity, setLibraryDensity] = useState(220);
+  const [libraryDensity, setLibraryDensity] = useState(240);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportFormat, setExportFormat] = useState<ExportFormat>("PNG");
   const [exportScale, setExportScale] = useState<ExportScale>(2);
@@ -403,6 +403,16 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
       }
       last = now;
       const src = getActiveSource();
+      const mask = maskCanvasRef.current;
+      if (mask && (mask.width !== canvas.width || mask.height !== canvas.height)) {
+        const copy = document.createElement("canvas");
+        copy.width = mask.width;
+        copy.height = mask.height;
+        copy.getContext("2d")!.drawImage(mask, 0, 0);
+        mask.width = canvas.width;
+        mask.height = canvas.height;
+        mask.getContext("2d")!.drawImage(copy, 0, 0, canvas.width, canvas.height);
+      }
       renderStudioCanvas(canvas, src, state, now, maskCanvasRef.current);
 
       if (compareMode && beforeCanvasRef.current) {
@@ -602,7 +612,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         const expCtx = exp.getContext("2d", { willReadFrequently: true })!;
         const wasPlaying = videoEl ? !videoEl.paused : false;
         if (videoEl) videoEl.pause();
-        setToast("Rendering GIF Â· 0%");
+        setToast("Rendering GIF · 0%");
         let staticPrepared = false;
 
         await encodeGif(
@@ -628,7 +638,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             return expCtx.getImageData(0, 0, w, h).data;
           },
           `${baseName}.gif`,
-          (p) => setToast(`Rendering GIF Â· ${Math.round(p * 100)}%`)
+          (p) => setToast(`Rendering GIF · ${Math.round(p * 100)}%`)
         );
         if (videoEl && wasPlaying) videoEl.play().catch(() => undefined);
         setToast(`Exported GIF (${frameCount} frames, ${exportDuration}s)`);
@@ -641,7 +651,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         const wasPaused = videoEl ? videoEl.paused : false;
         if (videoEl && wasPaused) videoEl.play().catch(() => undefined);
 
-        setToast("Rendering video Â· 0%");
+        setToast("Rendering video · 0%");
         const ext = await recordRenderedVideo({
           width: recW,
           height: recH,
@@ -658,14 +668,14 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
             ctx.imageSmoothingEnabled = true;
             ctx.drawImage(frameCanvas, 0, 0, w, h);
           },
-          onProgress: (p) => setToast(`Rendering video Â· ${Math.round(p * 100)}%`),
+          onProgress: (p) => setToast(`Rendering video · ${Math.round(p * 100)}%`),
           signal: abortController?.signal,
         });
         if (videoEl && wasPaused) videoEl.pause();
         if (ext === "mp4") {
           setToast(`Exported MP4 (${exportDuration}s)`);
         } else {
-          setToast("MP4 unsupported here â€” exported WebM instead.");
+          setToast("MP4 unsupported here — exported WebM instead.");
         }
       }
     } catch (err) {
@@ -817,6 +827,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     const tabs: { id: PropertyTab; label: string; icon: typeof Type }[] = [
       { id: "Engine", label: engineLabel, icon: Type },
     ];
+    tabs.push({ id: "Edit", label: "Edit", icon: Wand2 });
     if (activeStyle.supportsDepth) tabs.push({ id: "Depth", label: "Depth", icon: Layers });
     tabs.push({ id: "Animation", label: "Animation", icon: Play });
     if (activeStyle.supportsLights !== false) tabs.push({ id: "Lights", label: "Lights", icon: Sun });
@@ -870,6 +881,64 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
     const stroke = `M 0 58 C 28 ${yMid1 + 12}, 52 ${yMid1}, 84 ${yPeak1 + 4} C 118 ${yPeak1}, 148 ${yMid1 + 6}, 182 ${yPeak1 + 10} C 214 ${yMid1 + 14}, 238 ${yMid1 + 18}, 256 48`;
     return { primary, secondary, stroke };
   }, [state.brightness, state.contrast, state.coverage]);
+
+  const handleAutoEdit = useCallback(() => {
+    const src = getActiveSource();
+    const prep = prepareCroppedColorSource(src, { ...DEFAULT_STUDIO_STATE, crop: state.crop }, 256, 256);
+    const data = prep.getContext("2d", { willReadFrequently: true })?.getImageData(0, 0, prep.width, prep.height).data;
+    if (!data) return;
+    const lumas: number[] = [];
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const luma = (data[i] * 0.2126 + data[i + 1] * 0.7152 + data[i + 2] * 0.0722) / 255;
+      lumas.push(luma);
+      sum += luma;
+    }
+    if (lumas.length === 0) return;
+    lumas.sort((a, b) => a - b);
+    const avg = sum / lumas.length;
+    const p05 = lumas[Math.floor(lumas.length * 0.05)];
+    const p95 = lumas[Math.floor(lumas.length * 0.95)];
+    const exposure = Math.max(-2, Math.min(2, Math.round((0.52 - avg) * 2.4 * 10) / 10));
+    const contrast = Math.max(-35, Math.min(35, Math.round((p95 - p05 - 0.48) * 85)));
+    const highlights = Math.max(-30, Math.min(30, Math.round((p95 - 0.74) * -90)));
+    const shadows = Math.max(-30, Math.min(30, Math.round((0.26 - p05) * 90)));
+    commitState((p) => ({ ...p, exposure, contrast, highlights, shadows, whites: 0, blacks: 0 }), true);
+  }, [commitState, getActiveSource, state.crop]);
+
+  const resetEditorState = useCallback(() => {
+    commitState((p) => ({
+      ...p,
+      brightness: 0,
+      contrast: 20,
+      exposure: 0,
+      highlights: 0,
+      shadows: 0,
+      whites: 0,
+      blacks: 0,
+      texture: 0,
+      clarity: 0,
+      dehaze: 0,
+      colorPreset: "None",
+      photoFilter: "None",
+      tint: "#FF0000",
+      tintOpacity: 0,
+      saturation: 100,
+      vibrance: 0,
+      hue: 0,
+      gradientMap: "None",
+      grayscale: 0,
+      invertImage: false,
+      blackAndWhite: false,
+      bwMix: [0, 0, 0, 0, 0, 0, 0, 0],
+      crop: DEFAULT_STUDIO_STATE.crop,
+      postFXEnabled: { ...p.postFXEnabled, curves: false },
+      postFXParams: {
+        ...p.postFXParams,
+        curves: { ...DEFAULT_STUDIO_STATE.postFXParams.curves },
+      },
+    }), true);
+  }, [commitState]);
 
   if (workspaceMode === "flow") {
     return (
@@ -1069,7 +1138,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                   <div className="export-pop-section">
                     <div className="gl-slider-head">
                       <span className="export-pop-label">RESOLUTION</span>
-                      <span className="gl-readout">{canvasW * exportScale} Ã— {canvasH * exportScale} px</span>
+                      <span className="gl-readout">{canvasW * exportScale} × {canvasH * exportScale} px</span>
                     </div>
                     <div className="gl-export-grid-4">
                       {([1, 2, 3, 4] as ExportScale[]).map((sc) => (
@@ -1079,7 +1148,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                           className={`gl-exp-opt ${exportScale === sc ? "active" : ""}`}
                           onClick={() => setExportScale(sc)}
                         >
-                          {sc}Ã—
+                          {sc}×
                         </button>
                       ))}
                     </div>
@@ -1112,7 +1181,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                       void handleAnimatedExport();
                     } else {
                       exportStudioOutput(mainCanvasRef.current, exportFormat, exportScale, state);
-                      setToast(`Exported ${exportFormat} (${exportScale}Ã—)`);
+                      setToast(`Exported ${exportFormat} (${exportScale}×)`);
                       setExportOpen(false);
                     }
                   }}
@@ -1286,7 +1355,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         {/* CENTER CANVAS STAGE */}
         <main ref={stageRef} className="gl-stage">
           <div className="gl-stage-meta">
-            <span>{activeStyleMeta} Â· {state.fontSize} PT Â· {zoom}%</span>
+            <span>{activeStyleMeta} · {state.fontSize} PT · {zoom}%</span>
             <span>{activeRightMeta}</span>
           </div>
           <div className="gl-canvas-viewport">
@@ -1331,7 +1400,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                         e.currentTarget.setPointerCapture(e.pointerId);
                       }}
                     >
-                      <div className="compare-handle">â€¹ â€º</div>
+                      <div className="compare-handle">‹ ›</div>
                     </div>
                   </div>
                 )}
@@ -1458,13 +1527,104 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
               </div>
 
               <div className="gl-dock-scroll">
-                {(activePropertyTab === "Engine" || activePropertyTab === "Color") && (
+                {(activePropertyTab === "Engine" || activePropertyTab === "Edit" || activePropertyTab === "Color") && (
                   <div className="gl-tone-curve" aria-hidden="true">
                     <svg viewBox="0 0 256 64" preserveAspectRatio="none">
                       <path d={toneCurvePaths.secondary} fill="rgba(201, 164, 92, 0.24)" />
                       <path d={toneCurvePaths.primary} fill="rgba(201, 164, 92, 0.42)" />
                       <path d={toneCurvePaths.stroke} fill="none" stroke="rgba(201, 164, 92, 0.65)" strokeWidth="1.2" />
                     </svg>
+                  </div>
+                )}
+                {activePropertyTab === "Edit" && (
+                  <div className="gl-prop-section">
+                    <div className="gl-tool-group">
+                      <button type="button" className="gl-secondary-btn" onClick={handleAutoEdit}>
+                        <Sparkles size={13} /> Auto
+                      </button>
+                      <button type="button" className="gl-secondary-btn" onClick={resetEditorState}>
+                        <RotateCcw size={13} /> Reset
+                      </button>
+                    </div>
+
+                    <div className="gl-section-title">/ LIGHT</div>
+                    <SliderField label="Exposure" value={state.exposure} min={-5} max={5} step={0.1} suffix=" EV" onChange={(v) => commitState((p) => ({ ...p, exposure: v }))} />
+                    <SliderField label="Contrast" value={state.contrast} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, contrast: v }))} />
+                    <SliderField label="Highlights" value={state.highlights} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, highlights: v }))} />
+                    <SliderField label="Shadows" value={state.shadows} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, shadows: v }))} />
+                    <SliderField label="Whites" value={state.whites} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, whites: v }))} />
+                    <SliderField label="Blacks" value={state.blacks} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, blacks: v }))} />
+
+                    <div className="gl-section-title">/ EFFECTS</div>
+                    <SliderField label="Texture" value={state.texture} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, texture: v }))} />
+                    <SliderField label="Clarity" value={state.clarity} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, clarity: v }))} />
+                    <SliderField label="Dehaze" value={state.dehaze} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, dehaze: v }))} />
+
+                    <div className="gl-section-title">/ COLOR</div>
+                    <SliderField label="Vibrance" value={state.vibrance} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, vibrance: v }))} />
+                    <SliderField label="Saturation" value={state.saturation} min={0} max={200} suffix="%" onChange={(v) => commitState((p) => ({ ...p, saturation: v }))} />
+
+                    <div className="gl-section-title">/ TONE CURVE</div>
+                    <ToggleField
+                      label="Enable Curve"
+                      checked={state.postFXEnabled.curves}
+                      onChange={(checked) =>
+                        commitState((p) => ({ ...p, postFXEnabled: { ...p.postFXEnabled, curves: checked } }))
+                      }
+                    />
+                    <SliderField
+                      label="Lift"
+                      value={state.postFXParams.curves.lift}
+                      min={-100}
+                      max={100}
+                      onChange={(lift) =>
+                        commitState((p) => ({ ...p, postFXParams: { ...p.postFXParams, curves: { ...p.postFXParams.curves, lift } } }))
+                      }
+                    />
+                    <SliderField
+                      label="Gamma"
+                      value={state.postFXParams.curves.gamma}
+                      min={0.25}
+                      max={2}
+                      step={0.05}
+                      onChange={(gamma) =>
+                        commitState((p) => ({ ...p, postFXParams: { ...p.postFXParams, curves: { ...p.postFXParams.curves, gamma } } }))
+                      }
+                    />
+                    <SliderField
+                      label="Gain"
+                      value={state.postFXParams.curves.gain}
+                      min={0}
+                      max={2}
+                      step={0.05}
+                      onChange={(gain) =>
+                        commitState((p) => ({ ...p, postFXParams: { ...p.postFXParams, curves: { ...p.postFXParams.curves, gain } } }))
+                      }
+                    />
+
+                    <div className="gl-section-title">/ BLACK & WHITE</div>
+                    <ToggleField
+                      label="Monochrome"
+                      checked={state.blackAndWhite}
+                      onChange={(checked) => commitState((p) => ({ ...p, blackAndWhite: checked }))}
+                    />
+                    {BW_MIX_LABELS.map((label, index) => (
+                      <SliderField
+                        key={label}
+                        label={`${label} Mix`}
+                        value={state.bwMix[index]}
+                        min={-100}
+                        max={100}
+                        disabled={!state.blackAndWhite}
+                        onChange={(value) =>
+                          commitState((p) => {
+                            const bwMix = [...p.bwMix] as typeof p.bwMix;
+                            bwMix[index] = value;
+                            return { ...p, bwMix };
+                          })
+                        }
+                      />
+                    ))}
                   </div>
                 )}
                 {activePropertyTab === "Engine" && (
@@ -1566,7 +1726,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                             options={DITHER_PALETTES}
                             onChange={(v) => commitState((p) => ({ ...p, ditherPalette: v as StudioState["ditherPalette"] }))}
                           />
-                          {state.ditherPalette === "Custom paletteâ€¦" && (
+                          {state.ditherPalette === "Custom palette…" && (
                             <div className="gl-inline-field">
                               <span className="gl-label">Hex List</span>
                               <input
@@ -1676,7 +1836,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     {!depthNoticeDismissed && (
                       <div className="gl-notice-card">
                         <p>Heavy effect. Estimates local depth from image luminance for parallax & horizon fog.</p>
-                        <button type="button" aria-label="Dismiss notice" onClick={() => setDepthNoticeDismissed(true)}>âœ•</button>
+                        <button type="button" aria-label="Dismiss notice" onClick={() => setDepthNoticeDismissed(true)}>✕</button>
                       </div>
                     )}
                     <ToggleField label="Depth Effects" checked={state.depthEnabled} onChange={(v) => commitState((p) => ({ ...p, depthEnabled: v }))} />
@@ -1697,7 +1857,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                           options={["Signature", "Shimmer"]}
                           onChange={(v) => commitState((p) => ({ ...p, animationType: v as StudioState["animationType"] }))}
                         />
-                        <SliderField label="Speed" value={state.animationSpeed} min={0} max={7} step={1} suffix="Ã—" onChange={(v) => commitState((p) => ({ ...p, animationSpeed: v }))} />
+                        <SliderField label="Speed" value={state.animationSpeed} min={0} max={7} step={1} suffix="×" onChange={(v) => commitState((p) => ({ ...p, animationSpeed: v }))} />
                         <SelectField
                           label="Style"
                           value={state.animationStyle}
@@ -1708,12 +1868,12 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                             {
                               label: "Direction",
                               options: [
-                                "Cascade Left â†’ Right",
-                                "Cascade Right â†’ Left",
-                                "Cascade Top â†’ Bottom",
-                                "Cascade Bottom â†’ Top",
-                                "Diagonal â†˜",
-                                "Diagonal â†—",
+                                "Cascade Left → Right",
+                                "Cascade Right → Left",
+                                "Cascade Top → Bottom",
+                                "Cascade Bottom → Top",
+                                "Diagonal ↘",
+                                "Diagonal ↗",
                               ],
                             },
                           ]}
@@ -1881,7 +2041,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     />
                     <SliderField label="Saturation" value={state.saturation} min={0} max={200} suffix="%" onChange={(v) => commitState((p) => ({ ...p, saturation: v }))} />
                     <SliderField label="Vibrance" value={state.vibrance} min={-100} max={100} onChange={(v) => commitState((p) => ({ ...p, vibrance: v }))} />
-                    <SliderField label="Hue" value={state.hue} min={-180} max={180} suffix="Â°" onChange={(v) => commitState((p) => ({ ...p, hue: v }))} />
+                    <SliderField label="Hue" value={state.hue} min={-180} max={180} suffix="°" onChange={(v) => commitState((p) => ({ ...p, hue: v }))} />
                     <SelectField
                       label="Gradient Map"
                       value={state.gradientMap}
@@ -2130,7 +2290,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         <div className="gl-mobile-actions">
           <button type="button" onClick={() => fileInputRef.current?.click()}><Upload size={14} /> Upload</button>
           <button type="button" onClick={() => setLibraryOpen(true)}><FolderOpen size={14} /> Library</button>
-          <button type="button" className="tune" onClick={() => setMobileSheetOpen(true)}>{activeStyle.name} Â· Tap to tune</button>
+          <button type="button" className="tune" onClick={() => setMobileSheetOpen(true)}>{activeStyle.name} · Tap to tune</button>
           <button type="button" className="exp" onClick={() => setExportOpen((o) => !o)}><Download size={14} /> Export</button>
         </div>
       </div>
@@ -2140,8 +2300,8 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
         <div className="gl-modal-backdrop" onClick={() => setMobileSheetOpen(false)}>
           <div className="gl-mobile-sheet" onClick={(e) => e.stopPropagation()}>
             <div className="gl-modal-head">
-              <strong>Style parameters Â· {activeStyle.name}</strong>
-              <button type="button" className="gl-icon-btn" onClick={() => setMobileSheetOpen(false)}>âœ•</button>
+              <strong>Style parameters · {activeStyle.name}</strong>
+              <button type="button" className="gl-icon-btn" onClick={() => setMobileSheetOpen(false)}>✕</button>
             </div>
             <p className="gl-hint">More controls on desktop (Depth, Lights, Color, Post FX, Mask).</p>
             <SliderField label="Font Size" value={state.fontSize} min={3} max={80} onChange={(v) => commitState((p) => ({ ...p, fontSize: v }))} />
@@ -2158,7 +2318,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
           <div className="gl-modal" role="dialog" aria-label="Crop and Rotate" onClick={(e) => e.stopPropagation()}>
             <div className="gl-modal-head">
               <strong>Crop & Rotate</strong>
-              <span className="gl-readout">{Math.round(canvasW * tempCrop.w)} Ã— {Math.round(canvasH * tempCrop.h)}</span>
+              <span className="gl-readout">{Math.round(canvasW * tempCrop.w)} × {Math.round(canvasH * tempCrop.h)}</span>
             </div>
             <div className="gl-crop-preview" style={{ backgroundImage: `url(${sourcePreviewUrl})` }}>
               <div
@@ -2179,7 +2339,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                   aria-label="Rotate CCW"
                   onClick={() => setTempCrop((c) => ({ ...c, rotation: (c.rotation + 270) % 360 }))}
                 >
-                  <RotateCcw size={14} /> â†º
+                  <RotateCcw size={14} /> ↺
                 </button>
                 <button
                   type="button"
@@ -2187,7 +2347,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                   aria-label="Rotate CW"
                   onClick={() => setTempCrop((c) => ({ ...c, rotation: (c.rotation + 90) % 360 }))}
                 >
-                  <RotateCw size={14} /> â†»
+                  <RotateCw size={14} /> ↻
                 </button>
               </div>
               <SelectField
@@ -2216,6 +2376,55 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                   }));
                 }}
               />
+              <SliderField
+                label="Straighten"
+                value={tempCrop.straighten}
+                min={-45}
+                max={45}
+                step={0.5}
+                suffix="°"
+                onChange={(straighten) => setTempCrop((c) => ({ ...c, straighten }))}
+              />
+              <div className="gl-tool-group">
+                <button type="button" className="gl-secondary-btn" onClick={() => setTempCrop((c) => ({ ...c, flipX: !c.flipX }))}>
+                  Flip H
+                </button>
+                <button type="button" className="gl-secondary-btn" onClick={() => setTempCrop((c) => ({ ...c, flipY: !c.flipY }))}>
+                  Flip V
+                </button>
+              </div>
+              <SliderField
+                label="Position X"
+                value={tempCrop.x * 100}
+                min={0}
+                max={Math.max(0, (1 - tempCrop.w) * 100)}
+                suffix="%"
+                onChange={(x) => setTempCrop((c) => ({ ...c, x: Math.min(1 - c.w, x / 100) }))}
+              />
+              <SliderField
+                label="Position Y"
+                value={tempCrop.y * 100}
+                min={0}
+                max={Math.max(0, (1 - tempCrop.h) * 100)}
+                suffix="%"
+                onChange={(y) => setTempCrop((c) => ({ ...c, y: Math.min(1 - c.h, y / 100) }))}
+              />
+              <SliderField
+                label="Width"
+                value={tempCrop.w * 100}
+                min={10}
+                max={100}
+                suffix="%"
+                onChange={(w) => setTempCrop((c) => ({ ...c, w: w / 100, x: Math.min(c.x, 1 - w / 100) }))}
+              />
+              <SliderField
+                label="Height"
+                value={tempCrop.h * 100}
+                min={10}
+                max={100}
+                suffix="%"
+                onChange={(h) => setTempCrop((c) => ({ ...c, h: h / 100, y: Math.min(c.y, 1 - h / 100) }))}
+              />
             </div>
             <div className="gl-modal-actions">
               <button type="button" className="gl-secondary-btn" onClick={() => setCropModalOpen(false)}>Cancel</button>
@@ -2240,66 +2449,68 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
           <div className="gl-library-modal" role="dialog" aria-label="Library" onClick={(e) => e.stopPropagation()}>
             <div className="gl-library-head">
               <h2 className="gl-library-title">My Image Library</h2>
-              <button
-                type="button"
-                className="gl-library-upload-btn"
-                onClick={() => fileInputRef.current?.click()}
-              >
-                Upload
-              </button>
-            </div>
-            
-            <div className="gl-library-search-wrap">
-              <input
-                type="text"
-                placeholder="Search assets"
-                className="gl-library-search-input"
-                value={librarySearch}
-                onChange={(event) => setLibrarySearch(event.target.value)}
-              />
-            </div>
-            
-            <div className="gl-library-tabs">
-              {(["All", "Landscape", "Portrait", "Square"] as const).map((category) => (
+              <div className="gl-library-head-actions">
+                <input
+                  type="text"
+                  placeholder="Search assets"
+                  aria-label="Search assets"
+                  className="gl-library-search-input"
+                  value={librarySearch}
+                  onChange={(event) => setLibrarySearch(event.target.value)}
+                />
                 <button
-                  key={category}
                   type="button"
-                  className={`gl-library-tab ${libraryCategory === category ? "active" : ""}`}
-                  onClick={() => setLibraryCategory(category)}
+                  className="gl-library-upload-btn"
+                  onClick={() => fileInputRef.current?.click()}
                 >
-                  {category} {libraryCategoryCounts[category]}
+                  Upload
                 </button>
-              ))}
+              </div>
             </div>
-            
-            <div className="gl-library-controls">
-              <div className="gl-library-slider">
+
+            <div className="gl-library-toolbar">
+              <div className="gl-library-tabs" role="tablist">
+                {(["All", "Landscape", "Portrait", "Square"] as const).map((category) => (
+                  <button
+                    key={category}
+                    type="button"
+                    role="tab"
+                    aria-selected={libraryCategory === category}
+                    className={`gl-library-tab ${libraryCategory === category ? "active" : ""}`}
+                    onClick={() => setLibraryCategory(category)}
+                  >
+                    {category} {libraryCategoryCounts[category]}
+                  </button>
+                ))}
+              </div>
+              <div className="gl-library-controls">
                 <input
                   type="range"
+                  className="gl-library-slider"
                   min="160"
-                  max="300"
+                  max="360"
                   value={libraryDensity}
                   aria-label="Library grid size"
                   onChange={(event) => setLibraryDensity(Number(event.target.value))}
-                  style={{
-                    background: `linear-gradient(90deg, #c9a45c ${((libraryDensity - 160) / 140) * 100}%, #353530 ${((libraryDensity - 160) / 140) * 100}%)`,
-                  }}
+                  style={{ "--gl-fill": `${((libraryDensity - 160) / 200) * 100}%` } as CSSProperties}
                 />
+                <span className="gl-library-view-label">List view</span>
               </div>
-              <span className="gl-library-view-label">List view</span>
             </div>
-            
+
             <div
               className="gl-library-grid"
-              style={{ "--gl-library-card-min": `${libraryDensity}px` } as CSSProperties}
+              style={{ "--gl-library-row": `${libraryDensity}px` } as CSSProperties}
             >
               {filteredLibraryItems.map((item, idx) => {
                 const isSelected = !uploadedUrl && activeLibraryItem.id === item.id;
+                const ratio = item.width && item.height ? item.width / item.height : 1;
                 return (
                   <button
                     key={item.id}
                     type="button"
                     className={`gl-lib-card ${isSelected ? "active" : ""}`}
+                    style={{ "--gl-ratio": ratio.toFixed(4) } as CSSProperties}
                     aria-pressed={isSelected}
                     onClick={() => {
                       setUploadedUrl(null);
@@ -2308,10 +2519,10 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                       setSourceVersion((v) => v + 1);
                     }}
                   >
-                    <img 
+                    <img
                       src={item.thumbnailUrl ?? item.url}
-                      alt={item.title} 
-                      loading={idx < 6 ? "eager" : "lazy"}
+                      alt={item.title}
+                      loading={idx < 8 ? "eager" : "lazy"}
                       decoding="async"
                       draggable={false}
                       onLoad={(event) => event.currentTarget.classList.add("is-loaded")}
@@ -2324,7 +2535,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                     />
                     <div className="gl-lib-card-overlay">
                       <span className="gl-lib-card-title">{item.title}</span>
-                      <span className="gl-lib-card-size">{item.width} Ã— {item.height}</span>
+                      <span className="gl-lib-card-size">{item.width} × {item.height}</span>
                     </div>
                   </button>
                 );
@@ -2333,12 +2544,12 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
                 <div className="gl-library-empty">No assets match this search.</div>
               )}
             </div>
-            
+
             {activeLibraryItem && !uploadedUrl && (
               <div className="gl-library-footer-bar">
                 <div className="gl-library-selected-info">
                   <strong>{activeLibraryItem.title}</strong>
-                  <span>{activeLibraryItem.width} Ã— {activeLibraryItem.height}</span>
+                  <span>{activeLibraryItem.width} × {activeLibraryItem.height}</span>
                 </div>
                 <div className="gl-library-footer-actions">
                   <button
@@ -2371,7 +2582,7 @@ export function StudioWorkspace({ initialMode = "studio" }: { initialMode?: Work
           <div className="gl-modal" role="dialog" onClick={(e) => e.stopPropagation()}>
             <div className="gl-modal-head">
               <strong>{infoModal.title}</strong>
-              <button type="button" className="gl-icon-btn" onClick={() => setInfoModal(null)}>âœ•</button>
+              <button type="button" className="gl-icon-btn" onClick={() => setInfoModal(null)}>✕</button>
             </div>
             <p className="gl-hint" style={{ fontSize: 13, lineHeight: 1.6 }}>{infoModal.body}</p>
             <div className="gl-modal-actions">

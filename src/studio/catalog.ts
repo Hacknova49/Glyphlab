@@ -345,6 +345,7 @@ export const POST_FX_LIST: { id: PostFXId; label: string; category: "Post FX" }[
   { id: "polar", label: "Polar", category: "Post FX" },
   { id: "shear", label: "Shear", category: "Post FX" },
   { id: "fragment", label: "Fragment", category: "Post FX" },
+  { id: "objectTrack", label: "Object Track", category: "Post FX" },
 ];
 
 export const DEFAULT_POST_FX_ENABLED: Record<PostFXId, boolean> = {
@@ -355,6 +356,7 @@ export const DEFAULT_POST_FX_ENABLED: Record<PostFXId, boolean> = {
   levels: false, curves: false, ascii: false, diffuse: false,
   threshold: false, reduceNoise: false, pinch: false, spherize: false,
   twirl: false, zigZag: false, ripple: false, polar: false, shear: false, fragment: false,
+  objectTrack: false,
 };
 
 export const DEFAULT_POST_FX_PARAMS: PostFXParams = {
@@ -388,6 +390,18 @@ export const DEFAULT_POST_FX_PARAMS: PostFXParams = {
   polar: { amount: 100 },
   shear: { amount: 30 },
   fragment: { offset: 25 },
+  objectTrack: {
+    rangeMin: 55,
+    rangeMax: 100,
+    maxObjects: 18,
+    boundSize: 100,
+    connectionRate: 65,
+    lineStyle: "Curved",
+    showCoordinates: true,
+    showTrails: true,
+    color: "#FACC15",
+    animationSpeed: 1,
+  },
 };
 
 export const RETRO_TRACK_DEFAULTS: RetroTrackState = {
@@ -462,6 +476,14 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   hideShadows: 42,
   brightness: 0,
   contrast: 20,
+  exposure: 0,
+  highlights: 0,
+  shadows: 0,
+  whites: 0,
+  blacks: 0,
+  texture: 0,
+  clarity: 0,
+  dehaze: 0,
   blurType: "Off",
   blurAmount: 35,
   depthEnabled: false,
@@ -487,6 +509,8 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   gradientMap: "None",
   grayscale: 0,
   invertImage: false,
+  blackAndWhite: false,
+  bwMix: [0, 0, 0, 0, 0, 0, 0, 0],
   postFXEnabled: { ...DEFAULT_POST_FX_ENABLED },
   postFXParams: structuredClone(DEFAULT_POST_FX_PARAMS),
   maskEnabled: false,
@@ -496,7 +520,7 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   maskInvert: false,
   textLayers: [],
   activeTextId: null,
-  crop: { x: 0, y: 0, w: 1, h: 1, rotation: 0, ratio: "Free" },
+  crop: { x: 0, y: 0, w: 1, h: 1, rotation: 0, straighten: 0, flipX: false, flipY: false, ratio: "Free" },
   styleIntensity: 60,
   styleScale: 14,
   styleDetail: 65,
@@ -568,34 +592,19 @@ const RAW_CURATED_LIBRARY_ITEMS: LibraryItem[] = [
   { id: "sou-portrait", title: "Neon Hair Portrait", kind: "photo", author: "Sou Jest", width: 5504, height: 8256, palette: ["#18181b", "#f97316", "#facc15"], recommendedStyleId: "lego", url: `${import.meta.env.BASE_URL}assets/aistudio/sou-jest-bJUsUrrMqqQ-unsplash_ed85b726.jpg` },
 ];
 
-function libraryThumbnailUrl(url: string): string {
-  const file = decodeURIComponent(url.split("/").pop() ?? "");
-  const thumb = `${file.replace(/\.[^.]+$/, "")}.webp`;
-  return `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/${encodeURIComponent(thumb)}`;
-}
+const assetUrl = (relativePath: string) =>
+  `${import.meta.env.BASE_URL}assets/aistudio/${relativePath.split("/").map(encodeURIComponent).join("/")}`;
 
-export const CURATED_LIBRARY_ITEMS: LibraryItem[] = RAW_CURATED_LIBRARY_ITEMS.map((item) => ({
-  ...item,
-  thumbnailUrl: libraryThumbnailUrl(item.url),
-}));
-
-/**
- * Full sample library: curated entries above, plus one entry for every other
- * image file that exists in public/assets/aistudio (scanned by the
- * `aistudio-assets` Vite plugin, see vite.config.ts).
- */
-const curatedFiles = new Set(
-  CURATED_LIBRARY_ITEMS.map((item) => decodeURIComponent(item.url.split("/").pop() ?? "").toLowerCase()),
-);
+const stemOf = (fileName: string) => fileName.replace(/\.[^.]+$/, "").toLowerCase();
 
 const AUTO_STYLES = ["asciiStudio", "characters", "dither", "halftone", "stippling", "pixel", "risograph", "neon-grid"];
 
 function titleFromFileName(fileName: string): { title: string; author: string } {
-  const base = fileName.replace(/_[0-9a-f]{8}$/i, "").replace(/\.[^.]+$/, "");
+  const base = fileName.replace(/\.[^.]+$/, "").replace(/_[0-9a-f]{8}$/i, "");
   if (/-unsplash$/i.test(base)) {
     const parts = base.replace(/-unsplash$/i, "").split("-");
     // last segment before "-unsplash" is the photo id slug
-    const nameParts = parts.slice(0, -1).filter((p) => !/^[A-Za-z0-9_]{10,}$/.test(p));
+    const nameParts = parts.slice(0, -1).filter((p) => !/^[A-Za-z0-9_]{10,}$/.test(p) && !/^\d+$/.test(p));
     const author = (nameParts.length ? nameParts : parts.slice(0, 2))
       .join(" ")
       .replace(/\b\w/g, (c) => c.toUpperCase());
@@ -608,23 +617,45 @@ function titleFromFileName(fileName: string): { title: string; author: string } 
   return { title: words || "AI Studio Photo", author: "AI Studio" };
 }
 
+/**
+ * The library is built from whatever image files exist in
+ * public/assets/aistudio/thumbnails (scanned by the `aistudio-assets` Vite
+ * plugin, see vite.config.ts). Curated entries above only supply nicer titles /
+ * recommended styles for thumbnails whose file name matches; they are listed
+ * first, in curated order. Everything else is added automatically.
+ */
+const thumbsByStem = new Map(aistudioAssets.map((asset) => [stemOf(asset.thumb), asset]));
+
+const toItem = (asset: (typeof aistudioAssets)[number], base: Partial<LibraryItem>, idx: number): LibraryItem => {
+  const { title, author } = titleFromFileName(asset.thumb);
+  return {
+    id: `auto-${stemOf(asset.thumb).replace(/[^a-z0-9]+/g, "-")}`,
+    title,
+    kind: "photo",
+    author,
+    width: asset.width || 1600,
+    height: asset.height || 2000,
+    palette: ["#18181b", "#71717a", "#e4e4e7"],
+    recommendedStyleId: AUTO_STYLES[idx % AUTO_STYLES.length],
+    ...base,
+    url: assetUrl(asset.file),
+    thumbnailUrl: assetUrl(`thumbnails/${asset.thumb}`),
+  };
+};
+
+const usedStems = new Set<string>();
+
+export const CURATED_LIBRARY_ITEMS: LibraryItem[] = RAW_CURATED_LIBRARY_ITEMS.flatMap((item, idx) => {
+  const stem = stemOf(decodeURIComponent(item.url.split("/").pop() ?? ""));
+  const asset = thumbsByStem.get(stem);
+  if (!asset) return [];
+  usedStems.add(stem);
+  return [toItem(asset, { ...item, width: asset.width || item.width, height: asset.height || item.height }, idx)];
+});
+
 const autoItems: LibraryItem[] = aistudioAssets
-  .filter((asset) => !curatedFiles.has(asset.file.toLowerCase()))
-  .map((asset, idx) => {
-    const { title, author } = titleFromFileName(asset.file);
-    return {
-      id: `auto-${asset.file.replace(/\.[^.]+$/, "").replace(/[^a-z0-9]+/gi, "-").toLowerCase()}`,
-      title,
-      kind: "photo" as const,
-      author,
-      width: asset.width || 1600,
-      height: asset.height || 2000,
-      palette: ["#18181b", "#71717a", "#e4e4e7"] as [string, string, string],
-      recommendedStyleId: AUTO_STYLES[idx % AUTO_STYLES.length],
-      url: `${import.meta.env.BASE_URL}assets/aistudio/${encodeURIComponent(asset.file)}`,
-      thumbnailUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/${encodeURIComponent(asset.thumb)}`,
-    };
-  });
+  .filter((asset) => !usedStems.has(stemOf(asset.thumb)))
+  .map((asset, idx) => toItem(asset, {}, idx));
 
 export const LIBRARY_ITEMS: LibraryItem[] = [...CURATED_LIBRARY_ITEMS, ...autoItems];
 
@@ -701,6 +732,7 @@ export const FLOW_EFFECT_GROUPS: {
       { id: "rgbSplit", label: "RGB Split", category: "Post FX", defaults: { offset: 2 } },
       { id: "pixelate", label: "Pixelate", category: "Post FX", defaults: { size: 4 } },
       { id: "halftone", label: "Halftone", category: "Post FX", defaults: { size: 4, shape: "Dots", colour: "From image" } },
+      { id: "objectTrack", label: "Object Track", category: "Post FX", defaults: { rangeMin: 55, rangeMax: 100, maxObjects: 18, boundSize: 100, connectionRate: 65, lineStyle: "Curved", showCoordinates: true, showTrails: true, color: "#FACC15", animationSpeed: 1 } },
       { id: "filmDust", label: "Film Dust", category: "Post FX", defaults: { density: 20 } },
       { id: "noise", label: "Noise", category: "Post FX", defaults: { amount: 40, size: 2, colour: 0 } },
       { id: "sharpen", label: "Sharpen", category: "Post FX", defaults: { amount: 40 } },
@@ -809,7 +841,21 @@ export function encodeShareState(state: StudioState): string {
     blendMode: state.blendMode,
     brightness: state.brightness,
     contrast: state.contrast,
+    exposure: state.exposure,
+    highlights: state.highlights,
+    shadows: state.shadows,
+    whites: state.whites,
+    blacks: state.blacks,
+    texture: state.texture,
+    clarity: state.clarity,
+    dehaze: state.dehaze,
     saturation: state.saturation,
+    photoFilter: state.photoFilter,
+    gradientMap: state.gradientMap,
+    ditherPalette: state.ditherPalette,
+    vibrance: state.vibrance,
+    blackAndWhite: state.blackAndWhite,
+    bwMix: state.bwMix,
     colorPreset: state.colorPreset,
     invertMapping: state.invertMapping,
   };
@@ -842,7 +888,23 @@ export function decodeShareState(encoded: string | null): Partial<StudioState> |
     if (typeof parsed.customChars === "string") patch.customChars = parsed.customChars;
     if (typeof parsed.brightness === "number") patch.brightness = parsed.brightness;
     if (typeof parsed.contrast === "number") patch.contrast = parsed.contrast;
+    if (typeof parsed.exposure === "number") patch.exposure = parsed.exposure;
+    if (typeof parsed.highlights === "number") patch.highlights = parsed.highlights;
+    if (typeof parsed.shadows === "number") patch.shadows = parsed.shadows;
+    if (typeof parsed.whites === "number") patch.whites = parsed.whites;
+    if (typeof parsed.blacks === "number") patch.blacks = parsed.blacks;
+    if (typeof parsed.texture === "number") patch.texture = parsed.texture;
+    if (typeof parsed.clarity === "number") patch.clarity = parsed.clarity;
+    if (typeof parsed.dehaze === "number") patch.dehaze = parsed.dehaze;
     if (typeof parsed.saturation === "number") patch.saturation = parsed.saturation;
+    if (typeof parsed.photoFilter === "string") patch.photoFilter = parsed.photoFilter;
+    if (typeof parsed.gradientMap === "string") patch.gradientMap = parsed.gradientMap;
+    if (typeof parsed.ditherPalette === "string") patch.ditherPalette = parsed.ditherPalette as StudioState["ditherPalette"];
+    if (typeof parsed.vibrance === "number") patch.vibrance = parsed.vibrance;
+    if (typeof parsed.blackAndWhite === "boolean") patch.blackAndWhite = parsed.blackAndWhite;
+    if (Array.isArray(parsed.bwMix) && parsed.bwMix.length === 8 && parsed.bwMix.every((n) => typeof n === "number")) {
+      patch.bwMix = parsed.bwMix as [number, number, number, number, number, number, number, number];
+    }
     if (typeof parsed.invertMapping === "boolean") patch.invertMapping = parsed.invertMapping;
     if (typeof parsed.colorPreset === "string") patch.colorPreset = parsed.colorPreset;
     return patch;

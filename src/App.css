@@ -906,7 +906,7 @@ h1 em, h2 em { color: #c9a45c; }
   display: grid;
   grid-template-columns: minmax(0, 1.48fr) minmax(300px, 372px);
   gap: 26px;
-  align-items: stretch;
+  align-items: start;
 }
 
 .showcase-stage {
