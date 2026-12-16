@@ -382,6 +382,15 @@ export const POST_FX_LIST: { id: PostFXId; label: string; category: "Post FX" }[
   { id: "shear", label: "Shear", category: "Post FX" },
   { id: "fragment", label: "Fragment", category: "Post FX" },
   { id: "objectTrack", label: "Object Track", category: "Post FX" },
+  { id: "faceMapping", label: "Face Mapping", category: "Post FX" },
+  { id: "splitRender", label: "Split Render", category: "Post FX" },
+  { id: "segmentedBlur", label: "Segmented Blur", category: "Post FX" },
+  { id: "datamosh", label: "Datamosh", category: "Post FX" },
+  { id: "flashLight", label: "Flash Light", category: "Post FX" },
+  { id: "receiptTicket", label: "Receipt / Ticket", category: "Post FX" },
+  { id: "crt", label: "CRT", category: "Post FX" },
+  { id: "oneBitDither", label: "1-Bit Dither", category: "Post FX" },
+  { id: "pinkPhosphor", label: "Pink Phosphor", category: "Post FX" },
 ];
 
 export const DEFAULT_POST_FX_ENABLED: Record<PostFXId, boolean> = {
@@ -392,7 +401,9 @@ export const DEFAULT_POST_FX_ENABLED: Record<PostFXId, boolean> = {
   levels: false, curves: false, ascii: false, diffuse: false,
   threshold: false, reduceNoise: false, pinch: false, spherize: false,
   twirl: false, zigZag: false, ripple: false, polar: false, shear: false, fragment: false,
-  objectTrack: false,
+  objectTrack: false, faceMapping: false, splitRender: false, segmentedBlur: false,
+  datamosh: false, flashLight: false, receiptTicket: false, crt: false,
+  oneBitDither: false, pinkPhosphor: false,
 };
 
 export const DEFAULT_POST_FX_PARAMS: PostFXParams = {
@@ -438,6 +449,15 @@ export const DEFAULT_POST_FX_PARAMS: PostFXParams = {
     color: "#FACC15",
     animationSpeed: 1,
   },
+  faceMapping: { positionX: 50, positionY: 50, radius: 42, amount: 35, mesh: 50 },
+  splitRender: { segments: 6, offset: 18, jitter: 20, direction: "Horizontal" },
+  segmentedBlur: { segments: 6, amount: 30, focus: 50, direction: "Horizontal" },
+  datamosh: { blockSize: 24, amount: 45, drift: 35 },
+  flashLight: { positionX: 50, positionY: 50, radius: 45, intensity: 60, color: "#ffffff" },
+  receiptTicket: { contrast: 35, texture: 20, ink: "#17130f", paper: "#f3ead7" },
+  crt: { curvature: 25, scanlines: 45, glow: 35, tint: "#ff67d4" },
+  oneBitDither: { threshold: 128, contrast: 35, invert: false },
+  pinkPhosphor: { glow: 45, scanlines: 35, contrast: 30, tint: "#ff2e93" },
 };
 
 export const RETRO_TRACK_DEFAULTS: RetroTrackState = {
@@ -485,6 +505,8 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   fontSize: 11,
   characterSetName: "Standard",
   customChars: "@#S08Xx+=-;:. ",
+  characterColorMode: "Original Palette",
+  characterInk: "#ffffff",
   blendMode: "Normal",
   charOpacity: 100,
   invertMapping: false,
@@ -552,7 +574,7 @@ export const DEFAULT_STUDIO_STATE: StudioState = {
   maskEnabled: false,
   maskTool: "Freehand",
   maskBrushSize: 30,
-  maskShowOverlay: true,
+  maskShowOverlay: false,
   maskInvert: false,
   textLayers: [],
   activeTextId: null,
@@ -728,10 +750,12 @@ export const GENERATIVE_EFFECTS: { id: string; name: string; group: string; styl
   { id: "prism-bloom", name: "Prism Bloom", group: "Street & glam", styleId: "prism", tint: "#c084fc" },
 ];
 
-export const FLOW_EFFECT_GROUPS: {
+type FlowEffectGroup = {
   group: "Colour" | "Blur & Lens" | "Post FX";
   items: { id: string; label: string; category: "Colour" | "Blur & Lens" | "Post FX"; defaults: Record<string, number | string | boolean> }[];
-}[] = [
+};
+
+const FLOW_EFFECT_GROUPS_BASE: FlowEffectGroup[] = [
   {
     group: "Colour",
     items: [
@@ -747,10 +771,10 @@ export const FLOW_EFFECT_GROUPS: {
       { id: "Lens", label: "Lens Blur", category: "Blur & Lens", defaults: { amount: 40 } },
       { id: "Tilt-Shift", label: "Tilt-Shift", category: "Blur & Lens", defaults: { amount: 45, focus: 50 } },
       { id: "Directional", label: "Directional", category: "Blur & Lens", defaults: { amount: 35, angle: 0 } },
-      { id: "Radial", label: "Radial Blur", category: "Blur & Lens", defaults: { amount: 35 } },
-      { id: "Zoom", label: "Zoom Blur", category: "Blur & Lens", defaults: { amount: 35, focus: 50 } },
+      { id: "Radial", label: "Radial Blur", category: "Blur & Lens", defaults: { amount: 35, centerX: 50, centerY: 50 } },
+      { id: "Zoom", label: "Zoom Blur", category: "Blur & Lens", defaults: { amount: 35, focusX: 50, focusY: 50 } },
       { id: "Glassy", label: "Glassy", category: "Blur & Lens", defaults: { amount: 35 } },
-      { id: "Perspective", label: "Perspective", category: "Blur & Lens", defaults: { amount: 35 } },
+      { id: "Perspective", label: "Perspective", category: "Blur & Lens", defaults: { amount: 35, focus: 48 } },
     ],
   },
   {
@@ -772,9 +796,31 @@ export const FLOW_EFFECT_GROUPS: {
       { id: "filmDust", label: "Film Dust", category: "Post FX", defaults: { density: 20 } },
       { id: "noise", label: "Noise", category: "Post FX", defaults: { amount: 40, size: 2, colour: 0 } },
       { id: "sharpen", label: "Sharpen", category: "Post FX", defaults: { amount: 40 } },
+      { id: "faceMapping", label: "Face Mapping", category: "Post FX", defaults: { positionX: 50, positionY: 50, radius: 42, amount: 35, mesh: 50 } },
+      { id: "splitRender", label: "Split Render", category: "Post FX", defaults: { segments: 6, offset: 18, jitter: 20, direction: "Horizontal" } },
+      { id: "segmentedBlur", label: "Segmented Blur", category: "Post FX", defaults: { segments: 6, amount: 30, focus: 50, direction: "Horizontal" } },
+      { id: "datamosh", label: "Datamosh", category: "Post FX", defaults: { blockSize: 24, amount: 45, drift: 35 } },
+      { id: "flashLight", label: "Flash Light", category: "Post FX", defaults: { positionX: 50, positionY: 50, radius: 45, intensity: 60, color: "#ffffff" } },
+      { id: "receiptTicket", label: "Receipt / Ticket", category: "Post FX", defaults: { contrast: 35, texture: 20, ink: "#17130f", paper: "#f3ead7" } },
+      { id: "crt", label: "CRT", category: "Post FX", defaults: { curvature: 25, scanlines: 45, glow: 35, tint: "#ff67d4" } },
+      { id: "oneBitDither", label: "1-Bit Dither", category: "Post FX", defaults: { threshold: 128, contrast: 35, invert: false } },
+      { id: "pinkPhosphor", label: "Pink Phosphor", category: "Post FX", defaults: { glow: 45, scanlines: 35, contrast: 30, tint: "#ff2e93" } },
     ],
   },
 ];
+
+export const FLOW_EFFECT_GROUPS: FlowEffectGroup[] = FLOW_EFFECT_GROUPS_BASE.map((group) => ({
+  ...group,
+  items: group.items.map((item) => ({
+    ...item,
+    defaults: {
+      ...(item.id in DEFAULT_POST_FX_PARAMS
+        ? DEFAULT_POST_FX_PARAMS[item.id as keyof PostFXParams]
+        : {}),
+      ...item.defaults,
+    },
+  })),
+}));
 
 export const FLOW_OUTPUT_RATIOS = {
   top: [

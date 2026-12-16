@@ -1082,11 +1082,11 @@ function Header({ studio = false, flow = false }: { studio?: boolean; flow?: boo
         <span>glyph<span className="brand-light">lab</span></span>
       </Link>
       <nav className={menuOpen ? "top-links open" : "top-links"}>
-        <Link to="/app" className={studio ? "top-link active" : "top-link"}>Studio</Link>
-        <Link to="/flow" className={flow ? "top-link active" : "top-link"}>Flow</Link>
+        <Link to="/app" className={studio ? "top-link active" : "top-link"}>Stage</Link>
+        <Link to="/graph" className={flow ? "top-link active" : "top-link"}>Graph</Link>
       </nav>
       <div className="top-actions">
-        <Link to="/app" className="top-cta">Open studio <ArrowRight size={14} /></Link>
+        <Link to="/app" className="top-cta">Open stage <ArrowRight size={14} /></Link>
         <button className="icon-button mobile-menu" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}><Menu size={18} /></button>
       </div>
     </header>
@@ -1187,7 +1187,7 @@ function HomePage() {
         <MoodShowcase />
         <section className="bottom-cta" style={{ display: "none" }}>
           <div><span className="eyebrow">YOUR NEXT HAPPY ACCIDENT</span><h2>Go make a little <em>noise.</em></h2></div>
-          <button className="button-primary" onClick={() => navigate("/app")}>Open the studio <ArrowRight size={16} /></button>
+          <button className="button-primary" onClick={() => navigate("/app")}>Open the stage <ArrowRight size={16} /></button>
         </section>
       </main>
       <Footer onOpenStudio={() => navigate("/app")} />
@@ -1591,7 +1591,7 @@ function StudioPage() {
         <div className="studio-heading">
           <div className="studio-title-block">
             <Link to="/" className="back-link"><ArrowLeft size={14} /> Home</Link>
-            <h1>GlyphLab Studio</h1>
+            <h1>GlyphLab Stage</h1>
             <p>Pick a texture. Shape the output.</p>
           </div>
         </div>
@@ -1874,8 +1874,8 @@ function FlowPage_Legacy() {
       <main className="flow-wrap">
         <div className="flow-heading">
           <div>
-            <Link to="/app" className="back-link"><ArrowLeft size={14} /> Studio</Link>
-            <h1>Flow workspace</h1>
+            <Link to="/app" className="back-link"><ArrowLeft size={14} /> Stage</Link>
+            <h1>Graph workspace</h1>
             <p>Connect a source to a style, then shape the output.</p>
           </div>
           <div className="flow-state"><span className="status-dot" /> LOCAL WORKFLOW</div>
@@ -1975,8 +1975,9 @@ function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<HomePage />} />
-      <Route path="/app" element={<Studio initialMode="studio" />} />
-      <Route path="/flow" element={<Studio initialMode="flow" />} />
+      <Route path="/app" element={<Studio initialMode="stage" />} />
+      <Route path="/graph" element={<Studio initialMode="graph" />} />
+      <Route path="/flow" element={<Studio initialMode="graph" />} />
       <Route path="/community" element={<CommunityPage />} />
       <Route path="*" element={<HomePage />} />
     </Routes>

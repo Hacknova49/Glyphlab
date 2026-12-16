@@ -1,4 +1,4 @@
-export type WorkspaceMode = "studio" | "flow";
+export type WorkspaceMode = "stage" | "graph";
 export type LeftRailMode = "Realtime" | "Generative";
 export type LeftExploreTab = "Explore" | "Favorites" | "Recipes";
 export type FlowLeftTab = "Styles" | "Effects";
@@ -113,6 +113,8 @@ export type AnimationStyle =
   | "Cascade Bottom → Top"
   | "Diagonal ↘"
   | "Diagonal ↗";
+
+export type CharacterColorMode = "Original Palette" | "Ink";
 
 export type DitherAlgorithm =
   | "Bayer 2×2"
@@ -247,7 +249,16 @@ export type PostFXId =
   | "polar"
   | "shear"
   | "fragment"
-  | "objectTrack";
+  | "objectTrack"
+  | "faceMapping"
+  | "splitRender"
+  | "segmentedBlur"
+  | "datamosh"
+  | "flashLight"
+  | "receiptTicket"
+  | "crt"
+  | "oneBitDither"
+  | "pinkPhosphor";
 
 export interface PostFXParams {
   vignette: {
@@ -321,6 +332,15 @@ export interface PostFXParams {
     color: string;
     animationSpeed: number;
   };
+  faceMapping: { positionX: number; positionY: number; radius: number; amount: number; mesh: number };
+  splitRender: { segments: number; offset: number; jitter: number; direction: "Horizontal" | "Vertical" };
+  segmentedBlur: { segments: number; amount: number; focus: number; direction: "Horizontal" | "Vertical" };
+  datamosh: { blockSize: number; amount: number; drift: number };
+  flashLight: { positionX: number; positionY: number; radius: number; intensity: number; color: string };
+  receiptTicket: { contrast: number; texture: number; ink: string; paper: string };
+  crt: { curvature: number; scanlines: number; glow: number; tint: string };
+  oneBitDither: { threshold: number; contrast: number; invert: boolean };
+  pinkPhosphor: { glow: number; scanlines: number; contrast: number; tint: string };
 }
 
 export interface TextOverlayLayer {
@@ -370,6 +390,8 @@ export interface StudioState extends RetroTrackState {
   fontSize: number; // 3..80
   characterSetName: string;
   customChars: string;
+  characterColorMode: CharacterColorMode;
+  characterInk: string;
   blendMode: CharBlendMode;
   charOpacity: number; // 0..100
   invertMapping: boolean;
@@ -490,11 +512,57 @@ export type ExportDuration = 2 | 4 | 6;
 export type ExportScale = 1 | 2 | 3 | 4;
 
 // Flow Workspace types
-export type FlowNodeKind = "source" | "style" | "effect" | "output";
+export type FlowNodeKind = "source" | "style" | "effect" | "mask" | "mix" | "multiMix" | "maskMath" | "output";
+export type FlowPortType = "image" | "mask" | "source";
+export type FlowStyleLayerMode = "replace" | "overlay" | "source-sample";
+export type FlowMaskType = "luminance" | "edge" | "chroma" | "voronoi" | "radial" | "linear" | "noise" | "checker" | "subject";
+export type FlowMultiMixDriver = "bands" | "radial" | "linear" | "voronoi" | "checker" | "mask";
+export type FlowMixOperation =
+  | "mix"
+  | "add"
+  | "multiply"
+  | "screen"
+  | "overlay"
+  | "difference"
+  | "darken"
+  | "lighten"
+  | "color-dodge";
+export type FlowMaskMathOp = "invert" | "multiply" | "max" | "subtract" | "ramp" | "feather";
+
+export interface FlowMaskConfig {
+  min?: number;
+  max?: number;
+  feather?: number;
+  angle?: number;
+  offset?: number;
+  scale?: number;
+  invert?: boolean;
+  centerX?: number;
+  centerY?: number;
+  radius?: number;
+  colorHex?: string;
+  tolerance?: number;
+}
 export type FlowSourceType = "Image" | "Video" | "Gradient";
+export type FlowSourceBlendMode = "Normal" | "Multiply" | "Screen" | "Overlay" | "Color Dodge";
+export type FlowSourceImageFit = "Fill" | "Fit";
 
 export interface FlowEffectNodeData {
-  effectId: PostFXId | "grayscale" | "saturation" | "colorAdjust" | BlurType;
+  effectId:
+    | PostFXId
+    | "grayscale"
+    | "saturation"
+    | "colorAdjust"
+    | "faceMapping"
+    | "splitRender"
+    | "segmentedBlur"
+    | "datamosh"
+    | "flashLight"
+    | "receiptTicket"
+    | "crt"
+    | "oneBitDither"
+    | "pinkPhosphor"
+    | BlurType;
   label: string;
   category: "Colour" | "Blur & Lens" | "Post FX";
   enabled: boolean;
@@ -502,22 +570,52 @@ export interface FlowEffectNodeData {
 }
 
 export interface FlowNode {
+  /** Strength of the node result over its input, from 0 to 100. */
+  mix?: number;
+  mixBlend?: GlobalCompositeOperation;
+  /** Blend mode used when multiple incoming branches are composited. */
+  mergeBlend?: GlobalCompositeOperation;
   id: string;
   kind: FlowNodeKind;
   x: number;
   y: number;
+  width?: number;
+  height?: number;
   optionsOpen: boolean;
   // source node
   sourceType?: FlowSourceType;
   sourceName?: string;
+  sourceItemId?: string;
+  sourceUrl?: string;
+  sourceBlendMode?: FlowSourceBlendMode;
+  sourceImageFit?: FlowSourceImageFit;
+  sourceOpacity?: number;
+  sourceScale?: number;
+  sourcePositionX?: number;
+  sourcePositionY?: number;
   gradientColors?: [string, string];
   // style node
   styleId?: string;
   styleTab?: "Characters" | "Depth" | "Intensity" | "Animation";
   styleEnabled?: boolean;
+  styleLayerMode?: FlowStyleLayerMode;
   styleConfig?: Partial<StudioState>;
   // effect node
   effect?: FlowEffectNodeData;
+  // mask / field node
+  maskType?: FlowMaskType;
+  maskConfig?: FlowMaskConfig;
+  // mix / compositor node
+  mixOperation?: FlowMixOperation;
+  // multi-mix / region router node
+  multiMixMode?: FlowMultiMixDriver;
+  multiMixFeather?: number;
+  multiMixSeed?: number;
+  // mask math node
+  maskMathOp?: FlowMaskMathOp;
+  maskMathValue?: number;
+  // node mute/bypass
+  muted?: boolean;
   // output node
   outputRatio?: string;
   outputWidth?: number;
@@ -527,7 +625,9 @@ export interface FlowNode {
 export interface FlowEdge {
   id: string;
   source: string;
+  sourcePort?: string;
   target: string;
+  targetPort?: string;
 }
 
 export interface FlowGraphState {

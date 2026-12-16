@@ -1,5 +1,6 @@
 import { defineConfig, type Plugin } from "vite";
 import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react-swc";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -144,14 +145,11 @@ function aistudioAssetsPlugin(): Plugin {
 
 export default defineConfig(() => ({
   server: {
-    host: "0.0.0.0",
+    host: process.env.GLYPHLAB_NETWORK === "1" ? "0.0.0.0" : "127.0.0.1",
     port: 3000,
-    allowedHosts: true,
+    allowedHosts: process.env.GLYPHLAB_NETWORK === "1" ? (true as const) : undefined,
   },
-  esbuild: {
-    jsx: "automatic",
-  },
-  plugins: [aistudioAssetsPlugin(), tailwindcss()],
+  plugins: [react(), aistudioAssetsPlugin(), tailwindcss()],
   resolve: {
     alias: {
       "@": path.resolve(rootDir, "./src"),

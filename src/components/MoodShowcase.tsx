@@ -359,7 +359,7 @@ export default function MoodShowcase() {
 
   return (
     <>
-      <section className="trust-line" aria-label="Studio use cases">
+      <section className="trust-line" aria-label="Stage use cases">
         {USE_CASE_TABS.map((tab) => (
           <button
             key={tab.id}

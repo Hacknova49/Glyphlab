@@ -116,6 +116,9 @@ import { Flow } from "../flow/Flow";
 
 const SUBJECT_NAMES = ["Jules", "Marcus", "Noah", "Yuki"] as const;
 const BW_MIX_LABELS = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"] as const;
+const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
+const MAX_VIDEO_UPLOAD_BYTES = 250 * 1024 * 1024;
+const MAX_IMAGE_PIXELS = 40_000_000;
 
 interface StudioVariant {
   id: string;
@@ -125,7 +128,7 @@ interface StudioVariant {
   thumb: string;
 }
 
-export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode }) {
+export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode }) {
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -186,6 +189,7 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
     return LIBRARY_ITEMS.find((item) => item.id === "cesar-portrait") ?? LIBRARY_ITEMS[0];
   });
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
+  const uploadedUrlRef = useRef<string | null>(null);
   const [uploadedIsVideo, setUploadedIsVideo] = useState(false);
   const [sourceVersion, setSourceVersion] = useState(0);
   const [thumbVersion, setThumbVersion] = useState(0);
@@ -267,6 +271,21 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
     }
   });
   const [toast, setToast] = useState("");
+  const handleSourceError = useCallback(() => setToast("A library image could not be loaded."), []);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem("gl_favorites", JSON.stringify(favorites));
+    } catch {
+      setToast("Favorites could not be saved in this browser.");
+    }
+  }, [favorites]);
+
+  useEffect(() => {
+    return () => {
+      if (uploadedUrlRef.current) URL.revokeObjectURL(uploadedUrlRef.current);
+    };
+  }, []);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -301,8 +320,8 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
         return uploadedImgRef.current;
       }
     }
-    return loadLibrarySource(activeLibraryItem, handleSourceLoaded);
-  }, [uploadedUrl, uploadedIsVideo, activeLibraryItem, handleSourceLoaded]);
+    return loadLibrarySource(activeLibraryItem, handleSourceLoaded, handleSourceError);
+  }, [uploadedUrl, uploadedIsVideo, activeLibraryItem, handleSourceLoaded, handleSourceError]);
 
   // Small preview data URL for XY pads
   const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string>("");
@@ -389,7 +408,7 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
 
   // Main render loop
   useEffect(() => {
-    if (workspaceMode !== "studio") return;
+    if (workspaceMode !== "stage") return;
     const canvas = mainCanvasRef.current;
     if (!canvas) return;
     let raf = 0;
@@ -413,7 +432,9 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
         mask.height = canvas.height;
         mask.getContext("2d")!.drawImage(copy, 0, 0, canvas.width, canvas.height);
       }
-      renderStudioCanvas(canvas, src, state, now, maskCanvasRef.current);
+      renderStudioCanvas(canvas, src, state, now, maskCanvasRef.current, {
+        previewMaskOverlay: true,
+      });
 
       if (compareMode && beforeCanvasRef.current) {
         const bc = beforeCanvasRef.current;
@@ -465,14 +486,32 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
       setToast("Please drop an image or video file.");
       return;
     }
-    setUploadedUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return URL.createObjectURL(file);
-    });
+    const isVideo = file.type.startsWith("video/");
+    const sizeLimit = isVideo ? MAX_VIDEO_UPLOAD_BYTES : MAX_IMAGE_UPLOAD_BYTES;
+    if (file.size > sizeLimit) {
+      setToast(`File is too large. ${isVideo ? "Videos" : "Images"} must be under ${Math.round(sizeLimit / 1024 / 1024)} MB.`);
+      return;
+    }
+    if (file.type === "image/svg+xml") {
+      setToast("SVG uploads are not supported.");
+      return;
+    }
+    if (uploadedUrlRef.current) URL.revokeObjectURL(uploadedUrlRef.current);
+    const nextUrl = URL.createObjectURL(file);
+    uploadedUrlRef.current = nextUrl;
+    setUploadedUrl(nextUrl);
     setUploadedIsVideo(file.type.startsWith("video/"));
     setSourceVersion((v) => v + 1);
     setLibraryOpen(false);
     setToast(`Loaded ${file.name}`);
+  }, []);
+
+  const clearUploadedUrl = useCallback(() => {
+    if (uploadedUrlRef.current) URL.revokeObjectURL(uploadedUrlRef.current);
+    uploadedUrlRef.current = null;
+    setUploadedUrl(null);
+    setUploadedIsVideo(false);
+    setSourceVersion((v) => v + 1);
   }, []);
 
   const handleFileInput = (e: ChangeEvent<HTMLInputElement>) => {
@@ -538,7 +577,6 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
   const toggleFavorite = (styleId: string) => {
     setFavorites((prev) => {
       const next = prev.includes(styleId) ? prev.filter((id) => id !== styleId) : [...prev, styleId];
-      localStorage.setItem("gl_favorites", JSON.stringify(next));
       return next;
     });
   };
@@ -863,7 +901,7 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
   // Switch between Studio and Flow
   const switchWorkspace = (mode: WorkspaceMode) => {
     setWorkspaceMode(mode);
-    if (mode === "flow") navigate("/flow", { replace: true });
+    if (mode === "graph") navigate("/graph", { replace: true });
     else navigate("/app", { replace: true });
   };
 
@@ -940,13 +978,13 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
     }), true);
   }, [commitState]);
 
-  if (workspaceMode === "flow") {
+  if (workspaceMode === "graph") {
     return (
       <Flow
         studioState={state}
         activeLibraryItem={activeLibraryItem}
         uploadedUrl={uploadedUrl}
-        onSwitchToStudio={() => switchWorkspace("studio")}
+        onSwitchToStudio={() => switchWorkspace("stage")}
         onApplyStyleToStudio={(styleId) => selectStyle(styleId)}
       />
     );
@@ -973,7 +1011,19 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
           src={uploadedUrl}
           alt=""
           className="gl-sr-hidden"
-          onLoad={() => setSourceVersion((v) => v + 1)}
+          onLoad={(e) => {
+            const image = e.currentTarget;
+            if (image.naturalWidth * image.naturalHeight > MAX_IMAGE_PIXELS) {
+              clearUploadedUrl();
+              setToast("This image is too large to process safely.");
+              return;
+            }
+            setSourceVersion((v) => v + 1);
+          }}
+          onError={() => {
+            clearUploadedUrl();
+            setToast("This image could not be loaded.");
+          }}
         />
       )}
       {uploadedUrl && uploadedIsVideo && (
@@ -986,6 +1036,10 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
           playsInline
           className="gl-sr-hidden"
           onLoadedData={() => setSourceVersion((v) => v + 1)}
+          onError={() => {
+            clearUploadedUrl();
+            setToast("This video could not be loaded.");
+          }}
         />
       )}
 
@@ -999,20 +1053,20 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
             <button
               type="button"
               role="tab"
-              aria-selected={workspaceMode === "studio"}
+              aria-selected={workspaceMode === "stage"}
               className="gl-mode-tab active"
-              onClick={() => switchWorkspace("studio")}
+              onClick={() => switchWorkspace("stage")}
             >
-              Studio
+              Stage
             </button>
             <button
               type="button"
               role="tab"
               aria-selected={false}
               className="gl-mode-tab"
-              onClick={() => switchWorkspace("flow")}
+              onClick={() => switchWorkspace("graph")}
             >
-              Flow
+              Graph
             </button>
           </div>
         </div>
@@ -1689,6 +1743,26 @@ export function Studio({ initialMode = "studio" }: { initialMode?: WorkspaceMode
                               onChange={(e) => commitState((p) => ({ ...p, customChars: e.target.value }))}
                             />
                           </div>
+                          <SelectField
+                            label="Letter Colour"
+                            value={state.characterColorMode}
+                            options={["Original Palette", "Ink"]}
+                            onChange={(v) =>
+                              commitState((p) => ({
+                                ...p,
+                                characterColorMode: v as StudioState["characterColorMode"],
+                              }))
+                            }
+                          />
+                          {state.characterColorMode === "Ink" && (
+                            <ColorPickerField
+                              label="Ink"
+                              value={state.characterInk}
+                              onChange={(characterInk) =>
+                                commitState((p) => ({ ...p, characterInk }))
+                              }
+                            />
+                          )}
                           <SelectField
                             label="Blend Mode"
                             value={state.blendMode}

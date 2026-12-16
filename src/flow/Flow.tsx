@@ -1,4 +1,5 @@
 import {
+  Fragment,
   useCallback,
   useEffect,
   useMemo,
@@ -9,8 +10,10 @@ import {
 } from "react";
 import { useNavigate } from "react-router-dom";
 import {
+  ArrowRight,
   Check,
   ChevronDown,
+  Copy,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -24,6 +27,7 @@ import {
   SlidersHorizontal,
   Undo2,
   Upload,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -36,12 +40,14 @@ import {
   FLOW_EFFECT_GROUPS,
   FLOW_OUTPUT_RATIOS,
   LIBRARY_ITEMS,
+  STYLE_CATEGORIES,
   STYLES_CATALOG,
   getStyleById,
 } from "../studio/catalog";
 import {
   applySingleFlowEffect,
   drawCoverImage,
+  drawContainImage,
   encodeGif,
   exportStudioOutput,
   GIF_EXPORT_FPS,
@@ -52,14 +58,33 @@ import {
 } from "../studio/renderer";
 import { ColorPickerField, SelectField, SliderField, ToggleField, XYPadField } from "../studio/StudioControls";
 import { ImageTrackControls, RetromanControls } from "../studio/RetroTrackControls";
+import {
+  FLOW_NODE_DEFINITIONS,
+  FlowGraphRuntime,
+  getDefaultInputPortId,
+  getDefaultOutputPortId,
+  getFlowConnectionError,
+  getFlowExecutionPlan,
+  validateFlowGraph,
+} from "./engine";
+import { evaluateFlowGraphV2 } from "./renderEngine";
 import type {
   ExportDuration,
   ExportFormat,
   ExportScale,
   FlowEdge,
+  FlowEffectNodeData,
   FlowGraphState,
+  FlowMaskMathOp,
+  FlowMaskType,
+  FlowMixOperation,
+  FlowMultiMixDriver,
   FlowNode,
+  FlowPortType,
+  FlowSourceBlendMode,
+  FlowSourceImageFit,
   FlowSourceType,
+  FlowStyleLayerMode,
   LibraryItem,
   PostFXId,
   StudioState,
@@ -67,6 +92,301 @@ import type {
 
 const NODE_WIDTH = 316;
 const NODE_APPROX_HEIGHT = 320;
+const FLOW_PREVIEW_CACHE_LIMIT = 24;
+const FLOW_PREVIEW_DEBOUNCE_MS = 80;
+const FLOW_MIX_MODES: GlobalCompositeOperation[] = ["source-over", "multiply", "screen", "overlay", "soft-light", "difference", "color-dodge", "luminosity", "color"];
+const FLOW_SOURCE_BLEND_MODES: FlowSourceBlendMode[] = [
+  "Normal",
+  "Multiply",
+  "Screen",
+  "Overlay",
+  "Color Dodge",
+];
+const FLOW_STYLE_GROUPS = STYLE_CATEGORIES.map((category) => ({
+  ...category,
+  items: STYLES_CATALOG.filter((style) => style.category === category.id),
+})).filter((category) => category.items.length > 0);
+
+const FLOW_EFFECT_RANGES: Record<
+  string,
+  { min: number; max: number; step?: number; suffix?: string }
+> = {
+  amount: { min: 0, max: 100, suffix: "%" },
+  intensity: { min: 0, max: 100, suffix: "%" },
+  opacity: { min: 0, max: 100, suffix: "%" },
+  tintOpacity: { min: 0, max: 100, suffix: "%" },
+  tintAmount: { min: 0, max: 100, suffix: "%" },
+  softness: { min: 0, max: 100, suffix: "%" },
+  spread: { min: 0, max: 100, suffix: "%" },
+  glow: { min: 0, max: 100, suffix: "%" },
+  vignette: { min: 0, max: 100, suffix: "%" },
+  vignetteSoftness: { min: 0, max: 100, suffix: "%" },
+  feather: { min: 0, max: 100, suffix: "%" },
+  roundness: { min: 0, max: 100, suffix: "%" },
+  curvature: { min: 0, max: 100, suffix: "%" },
+  contrast: { min: 0, max: 100, suffix: "%" },
+  saturation: { min: 0, max: 200, suffix: "%" },
+  texture: { min: 0, max: 100, suffix: "%" },
+  focus: { min: 0, max: 100, suffix: "%" },
+  near: { min: 0, max: 100, suffix: "%" },
+  far: { min: 0, max: 100, suffix: "%" },
+  radial: { min: 0, max: 100, suffix: "%" },
+  threshold: { min: 0, max: 255 },
+  whitePoint: { min: 0, max: 255 },
+  blackPoint: { min: 0, max: 255 },
+  spacing: { min: 1, max: 32 },
+  thickness: { min: 1, max: 8 },
+  segments: { min: 2, max: 32 },
+  maxObjects: { min: 1, max: 120 },
+  boundSize: { min: 20, max: 300, suffix: "%" },
+  animationSpeed: { min: 0, max: 3, step: 0.1 },
+  spotlightRadius: { min: 1, max: 200 },
+  radius: { min: 1, max: 100, suffix: "%" },
+  blockSize: { min: 1, max: 128, suffix: " px" },
+  sliceSize: { min: 1, max: 100, suffix: " px" },
+  lift: { min: -40, max: 40 },
+  vibrance: { min: -100, max: 100 },
+  hue: { min: -180, max: 180, suffix: "°" },
+  angle: { min: -180, max: 180, suffix: "°" },
+  midtone: { min: 0.4, max: 2.2, step: 0.05 },
+  gamma: { min: 0.4, max: 2.2, step: 0.05 },
+  gain: { min: 0.4, max: 2.2, step: 0.05 },
+};
+
+const FLOW_EFFECT_SELECT_OPTIONS: Record<string, string[]> = {
+  direction: ["Horizontal", "Vertical"],
+  lineStyle: ["Straight", "Curved", "Snake", "Lightning"],
+  type: ["Gaussian", "Lens", "Tilt-Shift", "Directional", "Radial", "Zoom"],
+  colour: ["From image", "Black", "White"],
+};
+
+function getFlowEffectRange(
+  effect: FlowEffectNodeData,
+  key: string
+): { min: number; max: number; step: number; suffix: string } {
+  if (key === "size" && ["pixelate", "halftone"].includes(effect.effectId)) {
+    return { min: 1, max: 32, step: 1, suffix: " px" };
+  }
+  if (key === "offset" && effect.effectId === "splitRender") {
+    return { min: 0, max: 100, step: 1, suffix: "%" };
+  }
+  const range = FLOW_EFFECT_RANGES[key] ?? { min: 0, max: 100 };
+  return { ...range, step: range.step ?? 1, suffix: range.suffix ?? "" };
+}
+
+function FlowEffectSettings({
+  effect,
+  previewDataUrl,
+  onChange,
+}: {
+  effect: FlowEffectNodeData;
+  previewDataUrl: string;
+  onChange: (key: string, value: number | string | boolean) => void;
+}) {
+  const pairedControls = [
+    { x: "positionX", y: "positionY", label: "Position" },
+    { x: "centerX", y: "centerY", label: "Center" },
+    { x: "spotlightX", y: "spotlightY", label: "Spotlight" },
+    { x: "focusX", y: "focusY", label: "Focus" },
+  ].filter(({ x, y }) => x in effect.params && y in effect.params);
+  const pairedKeys = new Set(pairedControls.flatMap(({ x, y }) => [x, y]));
+
+  return (
+    <>
+      <div className="fl-effect-settings__meta">
+        <span>{effect.category}</span>
+        <span>{Object.keys(effect.params).length} settings</span>
+      </div>
+      {pairedControls.map(({ x, y, label }) => (
+        <XYPadField
+          key={x}
+          label={label}
+          x={Number(effect.params[x])}
+          y={Number(effect.params[y])}
+          previewDataUrl={previewDataUrl}
+          onChange={(nextX, nextY) => {
+            onChange(x, nextX);
+            onChange(y, nextY);
+          }}
+        />
+      ))}
+      {Object.entries(effect.params).map(([key, value]) => {
+        if (pairedKeys.has(key)) return null;
+        const label = key.replace(/([A-Z])/g, " $1").replace(/^./, (letter) => letter.toUpperCase());
+        if (typeof value === "number") {
+          const range = getFlowEffectRange(effect, key);
+          return (
+            <SliderField
+              key={key}
+              label={label}
+              value={value}
+              min={range.min}
+              max={range.max}
+              step={range.step}
+              suffix={range.suffix}
+              onChange={(nextValue) => onChange(key, nextValue)}
+            />
+          );
+        }
+        if (typeof value === "boolean") {
+          return (
+            <ToggleField
+              key={key}
+              label={label}
+              checked={value}
+              onChange={(nextValue) => onChange(key, nextValue)}
+            />
+          );
+        }
+        if (value.startsWith("#")) {
+          return (
+            <ColorPickerField
+              key={key}
+              label={label}
+              value={value}
+              onChange={(nextValue) => onChange(key, nextValue)}
+            />
+          );
+        }
+        const options =
+          key === "colour" && effect.effectId === "halftone"
+            ? FLOW_EFFECT_SELECT_OPTIONS.colour
+            : key === "shape" && effect.effectId === "halftone"
+              ? ["Dots", "Squares", "Lines"]
+              : key === "shape"
+                ? ["Round", "Rectangular"]
+                : FLOW_EFFECT_SELECT_OPTIONS[key];
+        if (options) {
+          return (
+            <SelectField
+              key={key}
+              label={label}
+              value={value}
+              options={options}
+              onChange={(nextValue) => onChange(key, nextValue)}
+            />
+          );
+        }
+        return (
+          <div className="gl-inline-field" key={key}>
+            <span className="gl-label">{label}</span>
+            <input
+              className="gl-text-input nodrag"
+              value={value}
+              aria-label={label}
+              onChange={(event) => onChange(key, event.target.value)}
+            />
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function createFlowId(prefix: string): string {
+  const randomId =
+    typeof crypto !== "undefined" && "randomUUID" in crypto
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 9)}`;
+  return `${prefix}-${randomId}`;
+}
+
+function hashFlowValue(value: string): string {
+  let hash = 2166136261;
+  for (let i = 0; i < value.length; i += 1) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+function getFlowChainHash(
+  runtime: FlowGraphRuntime,
+  targetNodeId: string,
+  sourceVersion: number,
+  graph: FlowGraphState
+): string {
+  const chain = runtime.getExecutionPlan(targetNodeId);
+  const chainIds = new Set(chain.map((node) => node.id));
+  const edges = graph.edges
+    .filter((edge) => chainIds.has(edge.source) && chainIds.has(edge.target))
+    .map(({ source, sourcePort, target, targetPort }) => ({
+      source,
+      sourcePort,
+      target,
+      targetPort,
+      y: graph.nodes.find((node) => node.id === source)?.y,
+    }))
+    .sort((a, b) => (a.y ?? 0) - (b.y ?? 0));
+  const content = chain.map((node) => ({
+    id: node.id,
+    kind: node.kind,
+    muted: node.muted,
+    sourceType: node.sourceType,
+    sourceName: node.sourceName,
+    sourceItemId: node.sourceItemId,
+    sourceUrl: node.sourceUrl,
+    sourceBlendMode: node.sourceBlendMode,
+    sourceImageFit: node.sourceImageFit,
+    sourceOpacity: node.sourceOpacity,
+    sourceScale: node.sourceScale,
+    sourcePositionX: node.sourcePositionX,
+    sourcePositionY: node.sourcePositionY,
+    gradientColors: node.gradientColors,
+    styleId: node.styleId,
+    styleEnabled: node.styleEnabled,
+    styleLayerMode: node.styleLayerMode,
+    styleConfig: node.styleConfig,
+    effect: node.effect,
+    maskType: node.maskType,
+    maskConfig: node.maskConfig,
+    mixOperation: node.mixOperation,
+    multiMixMode: node.multiMixMode,
+    multiMixFeather: node.multiMixFeather,
+    multiMixSeed: node.multiMixSeed,
+    maskMathOp: node.maskMathOp,
+    maskMathValue: node.maskMathValue,
+    mix: node.mix,
+    mixBlend: node.mixBlend,
+    mergeBlend: node.mergeBlend,
+    outputRatio: node.outputRatio,
+    outputWidth: node.outputWidth,
+    outputHeight: node.outputHeight,
+  }));
+  return hashFlowValue(JSON.stringify({ content, edges, sourceVersion }));
+}
+
+function compositeSourceCanvas(
+  ctx: CanvasRenderingContext2D,
+  sourceCanvas: HTMLCanvasElement,
+  node: FlowNode,
+  outW: number,
+  outH: number
+) {
+  const opacity = Math.max(0, Math.min(100, node.sourceOpacity ?? 100)) / 100;
+  const scale = Math.max(10, Math.min(200, node.sourceScale ?? 100)) / 100;
+  const positionX = Math.max(0, Math.min(100, node.sourcePositionX ?? 50)) / 100;
+  const positionY = Math.max(0, Math.min(100, node.sourcePositionY ?? 50)) / 100;
+  const drawW = outW * scale;
+  const drawH = outH * scale;
+  const x = (outW - drawW) * positionX;
+  const y = (outH - drawH) * positionY;
+
+  ctx.save();
+  ctx.globalAlpha = opacity;
+  ctx.globalCompositeOperation =
+    node.sourceBlendMode === "Multiply"
+      ? "multiply"
+      : node.sourceBlendMode === "Screen"
+        ? "screen"
+        : node.sourceBlendMode === "Overlay"
+          ? "overlay"
+          : node.sourceBlendMode === "Color Dodge"
+            ? "color-dodge"
+            : "source-over";
+  ctx.drawImage(sourceCanvas, x, y, drawW, drawH);
+  ctx.restore();
+}
 
 export function Flow({
   studioState,
@@ -88,19 +408,27 @@ export function Flow({
       n.kind === "style"
         ? { ...n, styleId: studioState.styleId, styleConfig: { ...studioState } }
         : n.kind === "source"
-          ? { ...n, sourceName: activeLibraryItem.title }
+          ? {
+              ...n,
+              sourceName: activeLibraryItem.title,
+              sourceItemId: activeLibraryItem.id,
+              sourceUrl: uploadedUrl ?? undefined,
+            }
           : { ...n }
     ),
     edges: [...DEFAULT_FLOW_GRAPH.edges],
   }));
+  const runtimeRef = useRef<FlowGraphRuntime | null>(null);
+  if (!runtimeRef.current) runtimeRef.current = new FlowGraphRuntime(graph);
 
   const [history, setHistory] = useState<FlowGraphState[]>([]);
   const [redoStack, setRedoStack] = useState<FlowGraphState[]>([]);
+  const mixEditRef = useRef<{ nodeId: string; pointerActive: boolean; recorded: boolean } | null>(null);
   const pushGraph = useCallback((updater: (prev: FlowGraphState) => FlowGraphState, record = true) => {
     setGraph((prev) => {
       const next = updater(prev);
       if (record) {
-        setHistory((h) => [...h.slice(-39), prev]);
+        setHistory((h) => (h[h.length - 1] === prev ? h : [...h.slice(-39), prev]));
         setRedoStack([]);
       }
       return next;
@@ -108,31 +436,24 @@ export function Flow({
   }, []);
 
   const undo = useCallback(() => {
-    setHistory((h) => {
-      if (h.length === 0) return h;
-      const prev = h[h.length - 1];
-      setGraph((curr) => {
-        setRedoStack((r) => [...r, curr]);
-        return prev;
-      });
-      return h.slice(0, -1);
-    });
-  }, []);
+    if (!history.length) return;
+    setRedoStack((redo) => [...redo, graph]);
+    setGraph(history[history.length - 1]);
+    setHistory((items) => items.slice(0, -1));
+  }, [history, graph]);
 
   const redo = useCallback(() => {
-    setRedoStack((r) => {
-      if (r.length === 0) return r;
-      const next = r[r.length - 1];
-      setGraph((curr) => {
-        setHistory((h) => [...h, curr]);
-        return next;
-      });
-      return r.slice(0, -1);
-    });
-  }, []);
+    if (!redoStack.length) return;
+    setHistory((items) => [...items, graph]);
+    setGraph(redoStack[redoStack.length - 1]);
+    setRedoStack((items) => items.slice(0, -1));
+  }, [redoStack, graph]);
 
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
+  const [leftPanel, setLeftPanel] = useState<"effects" | "styles">("effects");
+  const [expandedPreviewNodeId, setExpandedPreviewNodeId] = useState<string | null>(null);
+  const expandedPreviewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
   // Pan & Zoom
   const [zoom, setZoom] = useState(91);
@@ -140,7 +461,13 @@ export function Flow({
   const stageRef = useRef<HTMLDivElement>(null);
 
   // Port wiring preview
-  const [wiringFrom, setWiringFrom] = useState<{ nodeId: string; x: number; y: number } | null>(null);
+  const [wiringFrom, setWiringFrom] = useState<{
+    nodeId: string;
+    portId: string;
+    portType: FlowPortType;
+    x: number;
+    y: number;
+  } | null>(null);
   const [wireCursor, setWireCursor] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
 
   // Output ratio popover & Export popover
@@ -152,11 +479,12 @@ export function Flow({
   const [exportScale, setExportScale] = useState<ExportScale>(2);
   const [exportDuration, setExportDuration] = useState<ExportDuration>(4);
   const [exportBusy, setExportBusy] = useState(false);
+  const [addNodeMenuOpen, setAddNodeMenuOpen] = useState(false);
   const exportAbortRef = useRef<AbortController | null>(null);
   const [sourcePickerNodeId, setSourcePickerNodeId] = useState<string | null>(null);
   const [localSourceItem, setLocalSourceItem] = useState<LibraryItem>(activeLibraryItem);
-  const [localUploadUrl, setLocalUploadUrl] = useState<string | null>(uploadedUrl);
-  const uploadedImgRef = useRef<HTMLImageElement>(null);
+  const ownedUploadUrlsRef = useRef(new Map<string, string>());
+  const sourceImageCacheRef = useRef(new Map<string, HTMLImageElement>());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [sourceVersion, setSourceVersion] = useState(0);
   const [thumbVersion, setThumbVersion] = useState(0);
@@ -167,6 +495,38 @@ export function Flow({
   const [leftCollapsed, setLeftCollapsed] = useState(false);
   const [mobileEffectsOpen, setMobileEffectsOpen] = useState(false);
   const [toast, setToast] = useState("");
+  const handleSourceError = useCallback(() => setToast("A library image could not be loaded."), []);
+
+  useEffect(() => {
+    const runtime = runtimeRef.current!;
+    const errors = runtime.startExecution();
+    if (errors.length > 0) {
+      setToast(`Graph node startup failed: ${errors[0].error.message}`);
+    }
+    return () => {
+      const stopErrors = runtime.stopExecution();
+      const disableErrors = runtime.disableExecution();
+      const error = stopErrors[0] ?? disableErrors[0];
+      if (error) console.error(`Graph node ${error.nodeId} ${error.phase} failed.`, error.error);
+    };
+  }, []);
+
+  useEffect(() => {
+    try {
+      const errors = runtimeRef.current!.setGraph(graph);
+      if (errors.length > 0) {
+        setToast(`Graph node ${errors[0].nodeId} ${errors[0].phase} failed: ${errors[0].error.message}`);
+      }
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "The Graph is invalid.");
+    }
+  }, [graph]);
+
+  useEffect(() => {
+    return () => {
+      ownedUploadUrlsRef.current.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, []);
 
   useEffect(() => {
     if (!toast) return;
@@ -204,37 +564,113 @@ export function Flow({
         ctx.fillRect(0, 0, 640, 640);
         return c;
       }
-      if (localUploadUrl && uploadedImgRef.current?.complete && uploadedImgRef.current.naturalWidth > 0) {
-        return uploadedImgRef.current;
+      if (node?.sourceUrl) {
+        let img = sourceImageCacheRef.current.get(node.sourceUrl);
+        if (!img) {
+          img = new Image();
+          img.crossOrigin = "anonymous";
+          img.onload = handleSourceLoaded;
+          img.onerror = handleSourceError;
+          img.src = node.sourceUrl;
+          sourceImageCacheRef.current.set(node.sourceUrl, img);
+        }
+        if (img.complete && img.naturalWidth > 0) return img;
       }
-      return loadLibrarySource(localSourceItem, handleSourceLoaded);
+      const nodeLibraryItem =
+        (node?.sourceItemId && LIBRARY_ITEMS.find((item) => item.id === node.sourceItemId)) ||
+        localSourceItem;
+      return loadLibrarySource(nodeLibraryItem, handleSourceLoaded, handleSourceError);
     },
-    [localUploadUrl, localSourceItem, handleSourceLoaded]
+    [localSourceItem, handleSourceLoaded, handleSourceError]
   );
 
-  // Small source preview data URL for XY pads
-  const sourceThumbUrl = useMemo(() => {
-    const src = getSourceImage();
-    const c = document.createElement("canvas");
-    c.width = 220;
-    c.height = 150;
-    const ctx = c.getContext("2d");
-    if (ctx) drawCoverImage(ctx, src, 220, 150);
-    return c.toDataURL("image/jpeg", 0.7);
-  }, [getSourceImage, sourceVersion]);
+  const sourceThumbUrls = useMemo(() => {
+    const map: Record<string, string> = {};
+    graph.nodes
+      .filter((node) => node.kind === "source")
+      .forEach((node) => {
+        const src = getSourceImage(node);
+        const c = document.createElement("canvas");
+        c.width = 220;
+        c.height = 150;
+        const ctx = c.getContext("2d");
+        if (ctx) {
+          ctx.fillStyle = "#0b0a09";
+          ctx.fillRect(0, 0, c.width, c.height);
+          if (node.sourceImageFit === "Fit") drawContainImage(ctx, src, c.width, c.height);
+          else drawCoverImage(ctx, src, c.width, c.height);
+        }
+        map[node.id] = c.toDataURL("image/jpeg", 0.7);
+      });
+    return map;
+  }, [graph.nodes, getSourceImage, sourceVersion]);
 
-  // Keyboard Delete/Backspace & Ctrl+Z
+  const duplicateSelectedNode = useCallback(() => {
+    if (!selectedNodeId) return;
+    const selected = graph.nodes.find((node) => node.id === selectedNodeId);
+    if (!selected) return;
+    const duplicate: FlowNode = {
+      ...selected,
+      id: createFlowId(selected.kind),
+      x: selected.x + 42,
+      y: selected.y + 42,
+      optionsOpen: true,
+      gradientColors: selected.gradientColors ? [...selected.gradientColors] : undefined,
+      styleConfig: selected.styleConfig ? { ...selected.styleConfig } : undefined,
+      effect: selected.effect
+        ? { ...selected.effect, params: { ...selected.effect.params } }
+        : undefined,
+    };
+    pushGraph((prev) => ({ ...prev, nodes: [...prev.nodes, duplicate] }));
+    setSelectedNodeId(duplicate.id);
+    setSelectedEdgeId(null);
+    setToast(`Duplicated ${selected.kind} node.`);
+  }, [selectedNodeId, graph.nodes, pushGraph]);
+
+  // Keyboard Delete/Backspace, undo/redo, and node duplication.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (expandedPreviewNodeId) setExpandedPreviewNodeId(null);
+        if (addNodeMenuOpen) setAddNodeMenuOpen(false);
+        return;
+      }
       const target = e.target as HTMLElement | null;
-      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
-      if ((e.key === "Backspace" || e.key === "Delete") && (selectedNodeId || selectedEdgeId)) {
+      if (
+        target &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName) || target.isContentEditable)
+      ) return;
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "a") {
+        e.preventDefault();
+        setAddNodeMenuOpen((o) => !o);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        duplicateSelectedNode();
+      } else if ((e.key === "Backspace" || e.key === "Delete") && (selectedNodeId || selectedEdgeId)) {
         e.preventDefault();
         if (selectedNodeId) {
-          pushGraph((prev) => ({
-            nodes: prev.nodes.filter((n) => n.id !== selectedNodeId),
-            edges: prev.edges.filter((ed) => ed.source !== selectedNodeId && ed.target !== selectedNodeId),
-          }));
+          pushGraph((prev) => {
+            const incoming = prev.edges.filter((edge) => edge.target === selectedNodeId);
+            const outgoing = prev.edges.filter((edge) => edge.source === selectedNodeId);
+            const edges = prev.edges.filter((edge) => edge.source !== selectedNodeId && edge.target !== selectedNodeId);
+            if (incoming.length === 1) {
+              for (const edge of outgoing) {
+                if (!edges.some((candidate) => candidate.source === incoming[0].source && candidate.target === edge.target && candidate.targetPort === edge.targetPort)) {
+                  edges.push({
+                    id: createFlowId("edge"),
+                    source: incoming[0].source,
+                    sourcePort: incoming[0].sourcePort,
+                    target: edge.target,
+                    targetPort: edge.targetPort,
+                  });
+                }
+              }
+            }
+            return {
+              nodes: prev.nodes.filter((node) => node.id !== selectedNodeId),
+              edges,
+            };
+          });
           setSelectedNodeId(null);
         } else if (selectedEdgeId) {
           pushGraph((prev) => ({
@@ -243,6 +679,28 @@ export function Flow({
           }));
           setSelectedEdgeId(null);
         }
+      } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "m" && selectedNodeId) {
+        pushGraph((prev) => ({
+          ...prev,
+          nodes: prev.nodes.map((node) =>
+            node.id === selectedNodeId && node.kind !== "source" && node.kind !== "output"
+              ? { ...node, muted: !node.muted }
+              : node
+          ),
+        }));
+      } else if (!e.ctrlKey && !e.metaKey && e.key.toLowerCase() === "b" && selectedNodeId) {
+        pushGraph((prev) => ({
+          ...prev,
+          nodes: prev.nodes.map((node) =>
+            node.id !== selectedNodeId
+              ? node
+              : node.kind === "style"
+                ? { ...node, styleEnabled: node.styleEnabled === false }
+                : node.effect
+                  ? { ...node, effect: { ...node.effect, enabled: !node.effect.enabled } }
+                  : node
+          ),
+        }));
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
         if (e.shiftKey) redo();
@@ -251,101 +709,145 @@ export function Flow({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [selectedNodeId, selectedEdgeId, pushGraph, undo, redo]);
+  }, [selectedNodeId, selectedEdgeId, expandedPreviewNodeId, addNodeMenuOpen, pushGraph, undo, redo, duplicateSelectedNode]);
 
-  // Evaluate graph from any node back to its Source chain
+  // Evaluate graph from any node back to its Source chain using the multi-channel v2 render engine
   const evaluateNodeChain = useCallback(
     (targetNodeId: string, outW: number, outH: number, timeMs = performance.now()): HTMLCanvasElement => {
-      // Walk backwards via edges to build ordered chain
-      const visited = new Set<string>();
-      const chain: FlowNode[] = [];
-      let currId: string | undefined = targetNodeId;
-      while (currId && !visited.has(currId)) {
-        visited.add(currId);
-        const node = graph.nodes.find((n) => n.id === currId);
-        if (!node) break;
-        chain.unshift(node);
-        const incoming = graph.edges.find((e) => e.target === currId);
-        currId = incoming?.source;
+      const plan = getFlowExecutionPlan(graph, targetNodeId);
+      if (!plan.some((node) => node.kind === "source")) {
+        return document.createElement("canvas");
       }
-
-      const sourceNode = chain.find((n) => n.kind === "source") ?? graph.nodes.find((n) => n.kind === "source");
-      const rawSrc = getSourceImage(sourceNode);
-
-      const workCanvas = document.createElement("canvas");
-      workCanvas.width = outW;
-      workCanvas.height = outH;
-      const ctx = workCanvas.getContext("2d", { willReadFrequently: true })!;
-      drawCoverImage(ctx, rawSrc, outW, outH);
-
-      let currentInput: HTMLCanvasElement | HTMLImageElement = workCanvas;
-
-      for (const node of chain) {
-        if (node.kind === "style" && node.styleEnabled !== false) {
-          const st: StudioState = {
-            ...applyStyleDefaults(DEFAULT_STUDIO_STATE, node.styleId ?? "characters"),
-            ...(node.styleConfig ?? {}),
-            styleId: node.styleId ?? "characters",
-          };
-          const nextCanvas = document.createElement("canvas");
-          renderStudioCanvas(nextCanvas, currentInput, st, timeMs, null, {
-            width: outW,
-            height: outH,
-            skipText: true,
-          });
-          currentInput = nextCanvas;
-        } else if (node.kind === "effect" && node.effect && node.effect.enabled) {
-          if (!(currentInput instanceof HTMLCanvasElement)) {
-            const c = document.createElement("canvas");
-            c.width = outW;
-            c.height = outH;
-            c.getContext("2d")!.drawImage(currentInput, 0, 0, outW, outH);
-            currentInput = c;
-          }
-          applySingleFlowEffect(currentInput, node.effect, studioState, timeMs);
-        }
-      }
-
-      if (currentInput instanceof HTMLCanvasElement) return currentInput;
-      return workCanvas;
+      return evaluateFlowGraphV2(runtimeRef.current!, graph, targetNodeId, outW, outH, timeMs, {
+        getSourceImage,
+        drawCoverImage,
+        drawContainImage,
+        compositeSourceCanvas,
+      });
     },
-    [graph, getSourceImage, studioState]
+    [graph, getSourceImage]
   );
+
+  useEffect(() => {
+    if (!expandedPreviewNodeId) return;
+    const node = graph.nodes.find((item) => item.id === expandedPreviewNodeId);
+    const canvas = expandedPreviewCanvasRef.current;
+    if (!node || !canvas) {
+      if (!node) setExpandedPreviewNodeId(null);
+      return;
+    }
+
+    let width: number;
+    let height: number;
+    if (node.kind === "source") {
+      const source = getSourceImage(node);
+      width = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+      height = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+      if (width <= 0 || height <= 0) return;
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+      ctx.fillStyle = "#0b0a09";
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(source, 0, 0, width, height);
+      return;
+    }
+
+    if (node.kind !== "output") return;
+    width = node.outputWidth ?? 1000;
+    height = node.outputHeight ?? 1000;
+    const rendered = evaluateNodeChain(node.id, width, height, 0);
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "#0b0a09";
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(rendered, 0, 0, width, height);
+    }
+  }, [expandedPreviewNodeId, graph, getSourceImage, evaluateNodeChain, sourceVersion]);
 
   const outputCanvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
   const sourceCanvasRefs = useRef<Record<string, HTMLCanvasElement | null>>({});
+  const previewCacheRef = useRef(new Map<string, HTMLCanvasElement>());
 
-  // Render all Source & Output previews whenever graph changes (at exact export proportion)
+  // Render all Source & Output previews at a lightweight preview size.
   useEffect(() => {
-    graph.nodes.forEach((n) => {
-      if (n.kind === "source") {
-        const el = sourceCanvasRefs.current[n.id];
-        if (el) {
-          el.width = 280;
-          el.height = 240;
-          const ctx = el.getContext("2d");
-          if (ctx) drawCoverImage(ctx, getSourceImage(n), 280, 240);
-        }
-      } else if (n.kind === "output") {
-        const el = outputCanvasRefs.current[n.id];
-        if (el) {
-          const outW = n.outputWidth ?? 1000;
-          const outH = n.outputHeight ?? 1000;
-          const w = 320;
-          const h = Math.max(140, Math.min(380, Math.round(w * (outH / Math.max(1, outW)))));
-          const rendered = evaluateNodeChain(n.id, outW, outH, 0);
-          el.width = w;
-          el.height = h;
-          const ctx = el.getContext("2d");
-          if (ctx) {
-            ctx.fillStyle = "#0b0a09";
-            ctx.fillRect(0, 0, w, h);
-            ctx.imageSmoothingEnabled = true;
-            ctx.drawImage(rendered, 0, 0, w, h);
+    const timer = window.setTimeout(() => {
+      graph.nodes.forEach((n) => {
+        if (n.kind === "source") {
+          const el = sourceCanvasRefs.current[n.id];
+          if (el) {
+            const src = getSourceImage(n);
+            const sourceWidth = src instanceof HTMLImageElement ? src.naturalWidth : src.width;
+            const sourceHeight = src instanceof HTMLImageElement ? src.naturalHeight : src.height;
+            el.width = 320;
+            el.height =
+              sourceWidth > 0 && sourceHeight > 0
+                ? Math.max(1, Math.round((el.width * sourceHeight) / sourceWidth))
+                : 240;
+            const ctx = el.getContext("2d");
+            if (ctx) {
+              ctx.fillStyle = "#0b0a09";
+              ctx.fillRect(0, 0, el.width, el.height);
+              if (n.sourceImageFit === "Fit") drawContainImage(ctx, src, el.width, el.height);
+              else drawCoverImage(ctx, src, el.width, el.height);
+            }
+          }
+        } else if (
+          n.kind === "output" ||
+          n.kind === "mask" ||
+          n.kind === "mix" ||
+          n.kind === "multiMix" ||
+          n.kind === "maskMath"
+        ) {
+          const el = outputCanvasRefs.current[n.id];
+          if (el) {
+            const outW = n.outputWidth ?? 1000;
+            const outH = n.outputHeight ?? 1000;
+            const sourceNode = getFlowExecutionPlan(graph, n.id).find(
+              (node) => node.kind === "source"
+            );
+            let aspectWidth = outW;
+            let aspectHeight = outH;
+            if (sourceNode) {
+              const source = getSourceImage(sourceNode);
+              const sourceWidth = source instanceof HTMLImageElement ? source.naturalWidth : source.width;
+              const sourceHeight = source instanceof HTMLImageElement ? source.naturalHeight : source.height;
+              if (sourceWidth > 0 && sourceHeight > 0) {
+                aspectWidth = sourceWidth;
+                aspectHeight = sourceHeight;
+              }
+            }
+            const w = n.kind === "output" ? 320 : 240;
+            const h = Math.max(1, Math.round(w * (aspectHeight / Math.max(1, aspectWidth))));
+            const chainHash = getFlowChainHash(runtimeRef.current!, n.id, sourceVersion, graph);
+            const cacheKey = `${chainHash}:${w}x${h}`;
+            let rendered = previewCacheRef.current.get(cacheKey);
+            if (!rendered) {
+              rendered = evaluateNodeChain(n.id, w, h, 0);
+              previewCacheRef.current.set(cacheKey, rendered);
+              if (previewCacheRef.current.size > FLOW_PREVIEW_CACHE_LIMIT) {
+                const oldestKey = previewCacheRef.current.keys().next().value;
+                if (oldestKey) previewCacheRef.current.delete(oldestKey);
+              }
+            }
+            el.width = w;
+            el.height = h;
+            const ctx = el.getContext("2d");
+            if (ctx) {
+              ctx.fillStyle = "#0b0a09";
+              ctx.fillRect(0, 0, w, h);
+              ctx.imageSmoothingEnabled = true;
+              ctx.drawImage(rendered, 0, 0, w, h);
+            }
           }
         }
-      }
-    });
+      });
+    }, FLOW_PREVIEW_DEBOUNCE_MS);
+
+    return () => window.clearTimeout(timer);
   }, [graph, getSourceImage, evaluateNodeChain, sourceVersion]);
 
   // Dragging node
@@ -361,8 +863,10 @@ export function Flow({
     const origX = node.x;
     const origY = node.y;
     const scale = zoom / 100;
+    let moved = false;
 
     const onMove = (ev: PointerEvent) => {
+      moved = true;
       const dx = (ev.clientX - startX) / scale;
       const dy = (ev.clientY - startY) / scale;
       setGraph((prev) => ({
@@ -371,11 +875,60 @@ export function Flow({
       }));
     };
     const onUp = () => {
+      if (moved) {
+        setHistory((items) => [...items.slice(-39), graph]);
+        setRedoStack([]);
+      }
       window.removeEventListener("pointermove", onMove);
       window.removeEventListener("pointerup", onUp);
     };
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+  };
+
+  const resizeNode = (nodeId: string, e: ReactPointerEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const node = graph.nodes.find((item) => item.id === nodeId);
+    if (!node) return;
+
+    const nodeElement = e.currentTarget.closest(".fl-node");
+    const bounds = nodeElement?.getBoundingClientRect();
+    const scale = zoom / 100;
+    const startWidth = node.width ?? (bounds ? bounds.width / scale : NODE_WIDTH);
+    const startHeight = node.height ?? (bounds ? bounds.height / scale : NODE_APPROX_HEIGHT);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let historyRecorded = false;
+
+    const onMove = (event: PointerEvent) => {
+      const width = Math.max(240, Math.min(760, startWidth + (event.clientX - startX) / scale));
+      const height = Math.max(220, Math.min(1200, startHeight + (event.clientY - startY) / scale));
+      if (!historyRecorded) {
+        setHistory((items) => [...items.slice(-39), graph]);
+        setRedoStack([]);
+        historyRecorded = true;
+      }
+      setGraph((current) => ({
+        ...current,
+        nodes: current.nodes.map((item) =>
+          item.id === nodeId
+            ? { ...item, width: Math.round(width), height: Math.round(height) }
+            : item
+        ),
+      }));
+    };
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+    };
+
+    setSelectedNodeId(nodeId);
+    setSelectedEdgeId(null);
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
   };
 
   // Fit Content
@@ -385,8 +938,8 @@ export function Flow({
     const rect = stage.getBoundingClientRect();
     const minX = Math.min(...graph.nodes.map((n) => n.x));
     const minY = Math.min(...graph.nodes.map((n) => n.y));
-    const maxX = Math.max(...graph.nodes.map((n) => n.x + NODE_WIDTH));
-    const maxY = Math.max(...graph.nodes.map((n) => n.y + NODE_APPROX_HEIGHT));
+    const maxX = Math.max(...graph.nodes.map((n) => n.x + (n.width ?? NODE_WIDTH)));
+    const maxY = Math.max(...graph.nodes.map((n) => n.y + (n.height ?? NODE_APPROX_HEIGHT)));
     const bw = Math.max(200, maxX - minX);
     const bh = Math.max(200, maxY - minY);
     const fitZoom = Math.max(40, Math.min(115, Math.floor(Math.min((rect.width - 100) / bw, (rect.height - 120) / bh) * 100)));
@@ -412,9 +965,21 @@ export function Flow({
     const stylePayload = e.dataTransfer.getData("application/x-gl-style");
 
     if (effectPayload) {
-      const parsed = JSON.parse(effectPayload) as { id: string; label: string; category: "Colour" | "Blur & Lens" | "Post FX"; defaults: Record<string, number | string | boolean> };
+      let parsed: {
+        id: string;
+        label: string;
+        category: "Colour" | "Blur & Lens" | "Post FX";
+        defaults: Record<string, number | string | boolean>;
+      };
+      try {
+        parsed = JSON.parse(effectPayload);
+        if (!parsed.id || !parsed.label || !parsed.defaults) throw new Error("Invalid effect payload");
+      } catch {
+        setToast("Could not add this effect. Please drag it again.");
+        return;
+      }
       const newNode: FlowNode = {
-        id: `fx-${Date.now()}`,
+        id: createFlowId("fx"),
         kind: "effect",
         x: gx,
         y: gy,
@@ -432,7 +997,7 @@ export function Flow({
       setToast(`Added ${parsed.label} node — wire its ports to apply`);
     } else if (stylePayload) {
       const newNode: FlowNode = {
-        id: `style-${Date.now()}`,
+        id: createFlowId("style"),
         kind: "style",
         x: gx,
         y: gy,
@@ -461,9 +1026,29 @@ export function Flow({
 
   const addEffectNode = useCallback(
     (fx: { id: string; label: string; category: "Colour" | "Blur & Lens" | "Post FX"; defaults: Record<string, number | string | boolean> }) => {
-      const pos = getVisibleSpawnPos();
+      const output = graph.nodes.find((node) => node.kind === "output");
+      const selectedNode = graph.nodes.find((node) => node.id === selectedNodeId);
+      let anchor =
+        selectedNode?.kind !== "output" ? selectedNode : undefined;
+      if (!anchor && output) {
+        const plan = getFlowExecutionPlan(graph, output.id);
+        anchor = plan.length > 1 ? plan[plan.length - 2] : undefined;
+      }
+      if (!anchor) {
+        anchor = [...graph.nodes]
+          .reverse()
+          .find(
+            (node) =>
+              node.kind !== "output" &&
+              !graph.edges.some((edge) => edge.source === node.id)
+          );
+      }
+
+      const pos = anchor
+        ? { x: anchor.x + (anchor.width ?? NODE_WIDTH) + 80, y: anchor.y }
+        : getVisibleSpawnPos();
       const newNode: FlowNode = {
-        id: `fx-${Date.now()}`,
+        id: createFlowId("fx"),
         kind: "effect",
         x: pos.x,
         y: pos.y,
@@ -476,38 +1061,260 @@ export function Flow({
           params: { ...fx.defaults },
         },
       };
-      pushGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
+      const outgoing = anchor && graph.edges.find((edge) => edge.source === anchor?.id);
+      const shiftedNodeIds = new Set<string>();
+      let downstreamId = outgoing?.target;
+      while (downstreamId && !shiftedNodeIds.has(downstreamId)) {
+        shiftedNodeIds.add(downstreamId);
+        downstreamId = graph.edges.find((edge) => edge.source === downstreamId)?.target;
+      }
+      const insertedEdges: FlowEdge[] = anchor
+        ? [
+            { id: createFlowId("edge"), source: anchor.id, target: newNode.id },
+            ...(outgoing
+              ? [{ id: createFlowId("edge"), source: newNode.id, target: outgoing.target }]
+              : []),
+          ]
+        : [];
+      pushGraph((prev) => ({
+        nodes: [
+          ...prev.nodes.map((node) =>
+            shiftedNodeIds.has(node.id)
+              ? { ...node, x: node.x + NODE_WIDTH + 80 }
+              : node
+          ),
+          newNode,
+        ],
+        edges: [
+          ...prev.edges.filter((edge) => edge.id !== outgoing?.id),
+          ...insertedEdges,
+        ],
+      }));
       setSelectedNodeId(newNode.id);
       setMobileEffectsOpen(false);
-      setToast(`Added ${fx.label} node — wire its ports to apply`);
+      setToast(
+        anchor
+          ? `Stacked ${fx.label} after ${anchor.effect?.label ?? anchor.kind}.`
+          : `Added ${fx.label} node — wire its ports to apply.`
+      );
     },
-    [getVisibleSpawnPos, pushGraph]
+    [graph, selectedNodeId, getVisibleSpawnPos, pushGraph]
   );
 
   // Spawn Style node via Add node button
-  const handleAddNode = () => {
+  const handleAddNode = (styleId = "characters") => {
+    const position = getVisibleSpawnPos();
     const newNode: FlowNode = {
-      id: `style-${Date.now()}`,
+      id: createFlowId("style"),
       kind: "style",
-      x: 420 + (graph.nodes.length % 4) * 35,
-      y: 440 + (graph.nodes.length % 3) * 30,
+      x: position.x,
+      y: position.y,
       optionsOpen: true,
-      styleId: "characters",
+      styleId,
       styleTab: "Characters",
       styleEnabled: true,
-      styleConfig: { ...DEFAULT_STUDIO_STATE },
+      styleLayerMode: "replace",
+      styleConfig: { ...applyStyleDefaults(DEFAULT_STUDIO_STATE, styleId) },
     };
     pushGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
     setSelectedNodeId(newNode.id);
+    setMobileEffectsOpen(false);
+    setToast(`Added ${getStyleById(styleId).name} style node.`);
   };
 
+  // Spawn Compositor / Mask / Field / Multi-Mix / IO nodes
+  const handleAddUtilityNode = (
+    kind: "source" | "mask" | "mix" | "multiMix" | "maskMath" | "output",
+    maskType: FlowMaskType = "luminance"
+  ) => {
+    const position = getVisibleSpawnPos();
+    let newNode: FlowNode;
+    if (kind === "source") {
+      newNode = {
+        id: createFlowId("source"),
+        kind: "source",
+        x: position.x,
+        y: position.y,
+        optionsOpen: true,
+        sourceType: "Image",
+        sourceItemId: "face-profile",
+      };
+    } else if (kind === "output") {
+      newNode = {
+        id: createFlowId("output"),
+        kind: "output",
+        x: position.x,
+        y: position.y,
+        optionsOpen: true,
+        outputRatio: "1:1",
+        outputWidth: 1000,
+        outputHeight: 1000,
+      };
+    } else if (kind === "mask") {
+      newNode = {
+        id: createFlowId("mask"),
+        kind: "mask",
+        x: position.x,
+        y: position.y,
+        optionsOpen: true,
+        maskType,
+        maskConfig: {
+          min: 40,
+          max: 100,
+          feather: 18,
+          scale: 6,
+          angle: 0,
+          offset: 50,
+          centerX: 50,
+          centerY: 50,
+          radius: 45,
+          colorHex: "#c9a45c",
+          tolerance: 35,
+          invert: false,
+        },
+      };
+    } else if (kind === "mix") {
+      newNode = {
+        id: createFlowId("mix"),
+        kind: "mix",
+        x: position.x,
+        y: position.y,
+        optionsOpen: true,
+        mixOperation: "mix",
+        mix: 100,
+      };
+    } else if (kind === "multiMix") {
+      newNode = {
+        id: createFlowId("multimix"),
+        kind: "multiMix",
+        x: position.x,
+        y: position.y,
+        optionsOpen: true,
+        multiMixMode: "bands",
+        multiMixFeather: 25,
+        multiMixSeed: 1,
+      };
+    } else {
+      newNode = {
+        id: createFlowId("maskmath"),
+        kind: "maskMath",
+        x: position.x,
+        y: position.y,
+        optionsOpen: true,
+        maskMathOp: "invert",
+        maskMathValue: 50,
+      };
+    }
+    pushGraph((prev) => ({ ...prev, nodes: [...prev.nodes, newNode] }));
+    setSelectedNodeId(newNode.id);
+    setAddNodeMenuOpen(false);
+    const labelMap: Record<typeof kind, string> = {
+      source: "Source",
+      mask: `${maskType} Mask Field`,
+      mix: "Mix / Composite (A + B + Mask)",
+      multiMix: "Multi-Zone Router (4 Slots)",
+      maskMath: "Mask Math",
+      output: "Output",
+    };
+    setToast(`Added ${labelMap[kind]} node.`);
+  };
+
+  const viewRef = useRef({ zoom, pan });
+  viewRef.current = { zoom, pan };
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const onWheel = (event: WheelEvent) => {
+      const zooming = event.ctrlKey || event.metaKey;
+      if (!zooming && (event.target as HTMLElement).closest(".fl-node")) return;
+      event.preventDefault();
+      const view = viewRef.current;
+      if (zooming) {
+        const nextZoom = Math.max(35, Math.min(180, view.zoom - Math.sign(event.deltaY) * 8));
+        const rect = stage.getBoundingClientRect();
+        const cursorX = event.clientX - rect.left;
+        const cursorY = event.clientY - rect.top;
+        const scale = nextZoom / view.zoom;
+        viewRef.current = {
+          zoom: nextZoom,
+          pan: {
+            x: cursorX - (cursorX - view.pan.x) * scale,
+            y: cursorY - (cursorY - view.pan.y) * scale,
+          },
+        };
+      } else {
+        viewRef.current = {
+          zoom: view.zoom,
+          pan: { x: view.pan.x - event.deltaX, y: view.pan.y - event.deltaY },
+        };
+      }
+      setZoom(viewRef.current.zoom);
+      setPan(viewRef.current.pan);
+    };
+    stage.addEventListener("wheel", onWheel, { passive: false });
+    return () => stage.removeEventListener("wheel", onWheel);
+  }, []);
+
   // Port screen-coordinate helper (in graph coordinates)
-  const getPortPos = (node: FlowNode, side: "in" | "out") => ({
-    x: side === "in" ? node.x : node.x + NODE_WIDTH,
-    y: node.y + 130,
-  });
+  const getPortPos = (node: FlowNode, side: "in" | "out", portId?: string) => {
+    const defs = FLOW_NODE_DEFINITIONS[node.kind];
+    const ports = side === "in" ? defs.inputs : defs.outputs;
+    const idx = portId ? Math.max(0, ports.findIndex((p) => p.id === portId)) : 0;
+    const baseY = 92;
+    const stepY = 44;
+    return {
+      x:
+        side === "in"
+          ? node.x - 14
+          : node.x + (node.width ?? NODE_WIDTH) + 14,
+      y: node.y + baseY + idx * stepY,
+    };
+  };
+
+  const connectNodes = (
+    sourceId: string,
+    targetId: string,
+    sourcePort?: string,
+    targetPort?: string
+  ) => {
+    const srcNode = graph.nodes.find((n) => n.id === sourceId);
+    const tgtNode = graph.nodes.find((n) => n.id === targetId);
+    const resolvedSourcePort = sourcePort ?? (srcNode ? getDefaultOutputPortId(srcNode.kind) : "image");
+    const resolvedTargetPort = targetPort ?? (tgtNode ? getDefaultInputPortId(tgtNode.kind) : "image");
+    const connectionError = getFlowConnectionError(
+      graph,
+      sourceId,
+      targetId,
+      resolvedSourcePort,
+      resolvedTargetPort
+    );
+    if (connectionError) {
+      setToast(connectionError);
+      return;
+    }
+    const newEdge: FlowEdge = {
+      id: createFlowId("edge"),
+      source: sourceId,
+      sourcePort: resolvedSourcePort,
+      target: targetId,
+      targetPort: resolvedTargetPort,
+    };
+    const nextGraph = { ...graph, edges: [...graph.edges, newEdge] };
+    try {
+      validateFlowGraph(nextGraph);
+    } catch (error) {
+      setToast(error instanceof Error ? error.message : "The graph connection is invalid.");
+      return;
+    }
+    pushGraph((prev) => ({
+      ...prev,
+      edges: [...prev.edges, newEdge],
+    }));
+  };
 
   const primaryOutputNode = graph.nodes.find((n) => n.kind === "output");
+  const primarySourceThumbUrl =
+    sourceThumbUrls[graph.nodes.find((node) => node.kind === "source")?.id ?? ""];
 
   return (
     <div className="gl-app">
@@ -519,20 +1326,48 @@ export function Flow({
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) {
+            if (!f.type.startsWith("image/")) {
+              setToast("Choose a supported image file.");
+              e.target.value = "";
+              return;
+            }
+            if (f.size > 50 * 1024 * 1024) {
+              setToast("Images must be 50 MB or smaller.");
+              e.target.value = "";
+              return;
+            }
             const url = URL.createObjectURL(f);
-            setLocalUploadUrl(url);
+            const targetNodeId =
+              sourcePickerNodeId ??
+              graph.nodes.find((node) => node.kind === "source")?.id ??
+              null;
+            if (!targetNodeId) {
+              URL.revokeObjectURL(url);
+              setToast("Add a source node before uploading.");
+              e.target.value = "";
+              return;
+            }
+            const previousUrl = ownedUploadUrlsRef.current.get(targetNodeId);
+            if (previousUrl) URL.revokeObjectURL(previousUrl);
+            ownedUploadUrlsRef.current.set(targetNodeId, url);
             setSourceVersion((v) => v + 1);
             pushGraph((prev) => ({
               ...prev,
-              nodes: prev.nodes.map((n) => (n.kind === "source" ? { ...n, sourceName: f.name } : n)),
+              nodes: prev.nodes.map((n) =>
+                n.id === targetNodeId
+                  ? {
+                      ...n,
+                      sourceName: f.name,
+                      sourceUrl: url,
+                      sourceItemId: undefined,
+                    }
+                  : n
+              ),
             }));
           }
           e.target.value = "";
         }}
       />
-      {localUploadUrl && (
-        <img ref={uploadedImgRef} src={localUploadUrl} alt="" className="gl-sr-hidden" onLoad={() => setSourceVersion((v) => v + 1)} />
-      )}
 
       {/* FLOW TOP NAVBAR */}
       <header className="spatial-navbar">
@@ -542,10 +1377,10 @@ export function Flow({
           </button>
           <div className="gl-mode-tabs" role="tablist" aria-label="Workspace">
             <button type="button" role="tab" aria-selected={false} className="gl-mode-tab" onClick={onSwitchToStudio}>
-              Studio
+              Stage
             </button>
             <button type="button" role="tab" aria-selected className="gl-mode-tab active">
-              Flow
+              Graph
             </button>
           </div>
         </div>
@@ -570,11 +1405,21 @@ export function Flow({
             <button type="button" className="gl-nav-btn" aria-label="Redo" disabled={redoStack.length === 0} onClick={redo}>
               <Redo2 size={14} />
             </button>
+            <button
+              type="button"
+              className="gl-nav-btn"
+              aria-label="Duplicate selected node"
+              title="Duplicate node (Ctrl/Cmd + D)"
+              disabled={!selectedNodeId}
+              onClick={duplicateSelectedNode}
+            >
+              <Copy size={14} />
+            </button>
           </div>
         </div>
 
         <div className="gl-nav-right">
-          <button type="button" className="gl-cta-btn" onClick={() => setToast("Flow graph ready locally.")}>
+          <button type="button" className="gl-cta-btn" onClick={() => setToast("Graph ready locally.")}>
             <Share2 size={13} />
             <span>Share</span>
           </button>
@@ -591,8 +1436,8 @@ export function Flow({
             <button
               type="button"
               className="gl-icon-btn"
-              title="Show Effects panel"
-              aria-label="Show Effects panel"
+              title={`Show ${leftPanel === "effects" ? "Effects" : "Styles"} panel`}
+              aria-label={`Show ${leftPanel === "effects" ? "Effects" : "Styles"} panel`}
               onClick={() => setLeftCollapsed(false)}
             >
               <ChevronRight size={15} />
@@ -602,7 +1447,7 @@ export function Flow({
           <aside
             className={`gl-left-rail fl-effects-rail ${leftExpanded ? "is-expanded" : ""} ${mobileEffectsOpen ? "is-mobile-open" : ""}`}
             style={leftExpanded ? undefined : { width: leftWidth }}
-            aria-label="Effects panel"
+            aria-label="Graph effects and styles"
           >
             <div
               className="gl-rail-resizer"
@@ -623,7 +1468,26 @@ export function Flow({
             />
 
             <div className="gl-rail-header">
-              <span className="gl-rail-title">Effects</span>
+              <div className="fl-panel-tabs" role="tablist" aria-label="Graph library">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={leftPanel === "effects"}
+                  className={`fl-panel-tab ${leftPanel === "effects" ? "active" : ""}`}
+                  onClick={() => setLeftPanel("effects")}
+                >
+                  Effects
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={leftPanel === "styles"}
+                  className={`fl-panel-tab ${leftPanel === "styles" ? "active" : ""}`}
+                  onClick={() => setLeftPanel("styles")}
+                >
+                  Styles
+                </button>
+              </div>
               <div className="gl-rail-actions">
                 <button
                   type="button"
@@ -650,40 +1514,73 @@ export function Flow({
             </div>
 
             <div className="gl-rail-scroll">
-              {FLOW_EFFECT_GROUPS.map((group) => (
-                <section key={group.group} className="gl-cat-block">
-                  <h3 className="gl-cat-heading">{group.group.toUpperCase()}</h3>
-                  <div className="gl-style-grid">
-                    {group.items.map((fx) => (
-                      <div key={fx.id} className="gl-style-card">
-                        <button
-                          type="button"
-                          className="gl-style-card-btn fl-effect-card-btn"
-                          draggable
-                          onDragStart={(e) => {
-                            e.dataTransfer.setData("application/x-gl-effect", JSON.stringify(fx));
-                            e.dataTransfer.effectAllowed = "copy";
-                          }}
-                          onClick={() => addEffectNode(fx)}
-                        >
-                          <div className="gl-style-thumb-wrap">
-                            <img
-                              src={effectThumbs[fx.id]}
-                              alt={fx.label}
-                              className="gl-style-thumb"
-                              loading="lazy"
-                            />
+              {leftPanel === "effects"
+                ? FLOW_EFFECT_GROUPS.map((group) => (
+                    <section key={group.group} className="gl-cat-block">
+                      <h3 className="gl-cat-heading">{group.group.toUpperCase()}</h3>
+                      <div className="gl-style-grid">
+                        {group.items.map((fx) => (
+                          <div key={fx.id} className="gl-style-card">
+                            <button
+                              type="button"
+                              className="gl-style-card-btn fl-effect-card-btn"
+                              draggable
+                              onDragStart={(e) => {
+                                e.dataTransfer.setData("application/x-gl-effect", JSON.stringify(fx));
+                                e.dataTransfer.effectAllowed = "copy";
+                              }}
+                              onClick={() => addEffectNode(fx)}
+                            >
+                              <div className="gl-style-thumb-wrap">
+                                <img
+                                  src={effectThumbs[fx.id]}
+                                  alt={fx.label}
+                                  className="gl-style-thumb"
+                                  loading="lazy"
+                                />
+                              </div>
+                              <span className="gl-style-name">{fx.label}</span>
+                            </button>
                           </div>
-                          <span className="gl-style-name">{fx.label}</span>
-                        </button>
+                        ))}
                       </div>
-                    ))}
-                  </div>
-                </section>
-              ))}
+                    </section>
+                  ))
+                : FLOW_STYLE_GROUPS.map((group) => (
+                    <section key={group.id} className="gl-cat-block">
+                      <h3 className="gl-cat-heading">{group.label}</h3>
+                      <div className="gl-style-grid">
+                        {group.items.map((style) => (
+                          <div key={style.id} className="gl-style-card">
+                            <button
+                              type="button"
+                              className="gl-style-card-btn fl-style-card-btn"
+                              draggable
+                              title={`Add ${style.name} style node`}
+                              onDragStart={(e) => {
+                                e.dataTransfer.setData("application/x-gl-style", style.id);
+                                e.dataTransfer.effectAllowed = "copy";
+                              }}
+                              onClick={() => handleAddNode(style.id)}
+                            >
+                              <span className="fl-style-glyph">{style.glyph}</span>
+                              <span className="gl-style-name">{style.name}</span>
+                              {(style.isNew || style.isNewThisWeek) && (
+                                <span className="fl-style-new-badge">NEW</span>
+                              )}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
             </div>
 
-            <div className="fl-rail-footer">Drag onto canvas or click to add a node</div>
+            <div className="fl-rail-footer">
+              {leftPanel === "effects"
+                ? "Drag onto canvas or click to add an effect node"
+                : "Drag onto canvas or click to add a style node"}
+            </div>
           </aside>
         )}
 
@@ -693,12 +1590,6 @@ export function Flow({
           className="fl-stage"
           onDragOver={(e) => e.preventDefault()}
           onDrop={handleGraphDrop}
-          onWheel={(e) => {
-            if (e.ctrlKey || e.metaKey) {
-              e.preventDefault();
-              setZoom((z) => Math.max(35, Math.min(180, z - Math.sign(e.deltaY) * 8)));
-            }
-          }}
           onPointerDown={(e) => {
             if (e.target !== e.currentTarget && !(e.target as HTMLElement).classList.contains("fl-canvas-layer")) return;
             setSelectedNodeId(null);
@@ -725,8 +1616,16 @@ export function Flow({
               y: (e.clientY - rect.top - pan.y) / s,
             });
           }}
-          onPointerUp={() => {
-            if (wiringFrom) setWiringFrom(null);
+          onPointerUp={(e) => {
+            if (wiringFrom) {
+              const targetNodeId = document
+                .elementFromPoint(e.clientX, e.clientY)
+                ?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
+              if (targetNodeId && targetNodeId !== wiringFrom.nodeId) {
+                connectNodes(wiringFrom.nodeId, targetNodeId);
+              }
+              setWiringFrom(null);
+            }
           }}
         >
           <div
@@ -739,11 +1638,15 @@ export function Flow({
                 const src = graph.nodes.find((n) => n.id === edge.source);
                 const tgt = graph.nodes.find((n) => n.id === edge.target);
                 if (!src || !tgt) return null;
-                const p1 = getPortPos(src, "out");
-                const p2 = getPortPos(tgt, "in");
+                const p1 = getPortPos(src, "out", edge.sourcePort);
+                const p2 = getPortPos(tgt, "in", edge.targetPort);
                 const dx = Math.max(60, Math.abs(p2.x - p1.x) * 0.5);
                 const d = `M ${p1.x} ${p1.y} C ${p1.x + dx} ${p1.y}, ${p2.x - dx} ${p2.y}, ${p2.x} ${p2.y}`;
                 const isSel = selectedEdgeId === edge.id;
+                const srcPortDef = FLOW_NODE_DEFINITIONS[src.kind].outputs.find(
+                  (p) => p.id === (edge.sourcePort ?? getDefaultOutputPortId(src.kind))
+                );
+                const portType = srcPortDef?.type ?? "image";
                 return (
                   <g key={edge.id}>
                     <path
@@ -755,14 +1658,14 @@ export function Flow({
                         setSelectedNodeId(null);
                       }}
                     />
-                    <path d={d} className={`fl-edge-path ${isSel ? "selected" : ""}`} />
+                    <path d={d} className={`fl-edge-path fl-edge--${portType} ${isSel ? "selected" : ""}`} />
                   </g>
                 );
               })}
               {wiringFrom && (
                 <path
                   d={`M ${wiringFrom.x} ${wiringFrom.y} C ${wiringFrom.x + 80} ${wiringFrom.y}, ${wireCursor.x - 80} ${wireCursor.y}, ${wireCursor.x} ${wireCursor.y}`}
-                  className="fl-edge-path preview"
+                  className={`fl-edge-path preview fl-edge--${wiringFrom.portType}`}
                 />
               )}
             </svg>
@@ -770,53 +1673,97 @@ export function Flow({
             {/* NODES */}
             {graph.nodes.map((node) => {
               const isSelected = selectedNodeId === node.id;
+              const nodeDef = FLOW_NODE_DEFINITIONS[node.kind];
+              const incomingCount = graph.edges.filter((edge) => edge.target === node.id).length;
               return (
                 <div
                   key={node.id}
-                  className={`fl-node fl-node--${node.kind} ${isSelected ? "is-selected" : ""}`}
-                  style={{ left: node.x, top: node.y, width: NODE_WIDTH }}
+                  data-node-id={node.id}
+                  className={`fl-node fl-node--${node.kind} ${isSelected ? "is-selected" : ""} ${node.muted ? "is-muted" : ""}`}
+                  style={{
+                    left: node.x,
+                    top: node.y,
+                    width: node.width ?? NODE_WIDTH,
+                    height: node.height,
+                  }}
                   onPointerDown={(e) => dragNode(node.id, e)}
                 >
-                  {/* Input Port (9x9 sharp square) */}
-                  {node.kind !== "source" && (
-                    <button
-                      type="button"
-                      className="fl-port fl-port-in nodrag"
-                      title="Input port"
-                      aria-label="Input port"
-                      onPointerUp={(e) => {
-                        e.stopPropagation();
-                        if (wiringFrom && wiringFrom.nodeId !== node.id) {
-                          const newEdge: FlowEdge = {
-                            id: `e-${wiringFrom.nodeId}-${node.id}-${Date.now()}`,
-                            source: wiringFrom.nodeId,
-                            target: node.id,
-                          };
-                          pushGraph((prev) => ({
-                            ...prev,
-                            edges: [...prev.edges.filter((ed) => ed.target !== node.id), newEdge],
-                          }));
-                        }
-                        setWiringFrom(null);
-                      }}
-                    />
-                  )}
+                  {/* Multi-socket typed input ports */}
+                  {nodeDef.inputs.map((portDef, idx) => {
+                    const portPosY = 92 + idx * 44;
+                    const portConnections = graph.edges.filter(
+                      (edge) =>
+                        edge.target === node.id &&
+                        (edge.targetPort ?? getDefaultInputPortId(node.kind)) === portDef.id
+                    ).length;
+                    return (
+                      <Fragment key={`in-${portDef.id}`}>
+                        <button
+                          type="button"
+                          style={{ top: portPosY }}
+                          className={`fl-port fl-port-in fl-port--${portDef.type} nodrag ${wiringFrom && wiringFrom.nodeId !== node.id ? "is-connect-target" : ""}`}
+                          title={`${portDef.label} (${portDef.type}) input`}
+                          aria-label={`${portDef.label} input port, ${portConnections} connected`}
+                          onPointerUp={(e) => {
+                            e.stopPropagation();
+                            if (wiringFrom && wiringFrom.nodeId !== node.id) {
+                              connectNodes(wiringFrom.nodeId, node.id, wiringFrom.portId, portDef.id);
+                            }
+                            setWiringFrom(null);
+                          }}
+                        >
+                          <Plus size={11} />
+                        </button>
+                        <span
+                          style={{ top: portPosY }}
+                          className={`fl-port-label fl-port-label-in fl-port-label--${portDef.type} ${portConnections > 0 ? "is-connected" : ""}`}
+                        >
+                          {portDef.label.toUpperCase()}
+                        </span>
+                      </Fragment>
+                    );
+                  })}
 
-                  {/* Output Port (9x9 sharp square) */}
-                  {node.kind !== "output" && (
-                    <button
-                      type="button"
-                      className="fl-port fl-port-out nodrag"
-                      title="Drag to connect"
-                      aria-label="Output port"
-                      onPointerDown={(e) => {
-                        e.stopPropagation();
-                        const pos = getPortPos(node, "out");
-                        setWiringFrom({ nodeId: node.id, x: pos.x, y: pos.y });
-                        setWireCursor(pos);
-                      }}
-                    />
-                  )}
+                  {/* Multi-socket typed output ports */}
+                  {nodeDef.outputs.map((portDef, idx) => {
+                    const portPosY = 92 + idx * 44;
+                    const hasConn = graph.edges.some(
+                      (edge) =>
+                        edge.source === node.id &&
+                        (edge.sourcePort ?? getDefaultOutputPortId(node.kind)) === portDef.id
+                    );
+                    return (
+                      <Fragment key={`out-${portDef.id}`}>
+                        <button
+                          type="button"
+                          style={{ top: portPosY }}
+                          className={`fl-port fl-port-out fl-port--${portDef.type} nodrag`}
+                          title={`Drag from ${portDef.label} (${portDef.type}) output`}
+                          aria-label={`${portDef.label} output port`}
+                          onPointerDown={(e) => {
+                            e.stopPropagation();
+                            const pos = getPortPos(node, "out", portDef.id);
+                            setWiringFrom({
+                              nodeId: node.id,
+                              portId: portDef.id,
+                              portType: portDef.type,
+                              x: pos.x,
+                              y: pos.y,
+                            });
+                            setWireCursor(pos);
+                          }}
+                        >
+                          <ArrowRight size={13} />
+                        </button>
+                        <span
+                          style={{ top: portPosY }}
+                          className={`fl-port-label fl-port-label-out fl-port-label--${portDef.type} ${hasConn ? "is-connected" : ""}`}
+                        >
+                          {portDef.label.toUpperCase()}
+                        </span>
+                      </Fragment>
+                    );
+                  })}
 
                   {/* Node Header */}
                   <div className="fl-node__head">
@@ -838,6 +1785,10 @@ export function Flow({
                                   kind: nk,
                                   styleId: nk === "style" ? n.styleId ?? "characters" : n.styleId,
                                   sourceType: nk === "source" ? n.sourceType ?? "Image" : n.sourceType,
+                                  maskType: nk === "mask" ? n.maskType ?? "luminance" : n.maskType,
+                                  mixOperation: nk === "mix" ? n.mixOperation ?? "mix" : n.mixOperation,
+                                  multiMixMode: nk === "multiMix" ? n.multiMixMode ?? "bands" : n.multiMixMode,
+                                  maskMathOp: nk === "maskMath" ? n.maskMathOp ?? "invert" : n.maskMathOp,
                                   outputRatio: nk === "output" ? n.outputRatio ?? "1:1" : n.outputRatio,
                                   outputWidth: nk === "output" ? n.outputWidth ?? 1000 : n.outputWidth,
                                   outputHeight: nk === "output" ? n.outputHeight ?? 1000 : n.outputHeight,
@@ -849,9 +1800,30 @@ export function Flow({
                     >
                       <option value="source">SOURCE</option>
                       <option value="style">STYLE</option>
-                      <option value="output">OUTPUT</option>
                       {node.kind === "effect" && <option value="effect">EFFECT</option>}
+                      <option value="mask">MASK</option>
+                      <option value="mix">MIX</option>
+                      <option value="multiMix">MULTI-MIX</option>
+                      <option value="maskMath">MASK MATH</option>
+                      <option value="output">OUTPUT</option>
                     </select>
+                    {node.kind !== "source" && node.kind !== "output" && (
+                      <button
+                        type="button"
+                        className={`fl-node__mute nodrag ${node.muted ? "is-muted" : ""}`}
+                        title={node.muted ? "Unmute node (enable)" : "Mute / bypass node"}
+                        onClick={() =>
+                          pushGraph((prev) => ({
+                            ...prev,
+                            nodes: prev.nodes.map((n) =>
+                              n.id === node.id ? { ...n, muted: !n.muted } : n
+                            ),
+                          }))
+                        }
+                      >
+                        M
+                      </button>
+                    )}
 
                     {node.kind === "source" && (
                       <select
@@ -934,15 +1906,117 @@ export function Flow({
                         />
                       </>
                     )}
+
+                    <button
+                      type="button"
+                      className="fl-node__resize nodrag"
+                      aria-label={`Resize ${node.kind} node`}
+                      title="Drag to resize node"
+                      onPointerDown={(e) => resizeNode(node.id, e)}
+                    />
                   </div>
+
+                  {(node.kind === "style" || node.kind === "effect" || incomingCount > 1) && (
+                    <div className="fl-mix nodrag">
+                      {(node.kind === "style" || node.kind === "effect") && (
+                        <>
+                          <label>
+                            Mix {node.mix ?? 100}%
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              value={node.mix ?? 100}
+                              onPointerDown={() => {
+                                mixEditRef.current = { nodeId: node.id, pointerActive: true, recorded: false };
+                              }}
+                              onPointerUp={() => {
+                                if (mixEditRef.current?.nodeId === node.id) mixEditRef.current = null;
+                              }}
+                              onPointerCancel={() => {
+                                if (mixEditRef.current?.nodeId === node.id) mixEditRef.current = null;
+                              }}
+                              onChange={(event) => {
+                                const mix = Number(event.target.value);
+                                const edit = mixEditRef.current;
+                                if (edit?.nodeId === node.id && edit.pointerActive) {
+                                  if (!edit.recorded) {
+                                    setHistory((items) => [...items.slice(-39), graph]);
+                                    setRedoStack([]);
+                                    edit.recorded = true;
+                                  }
+                                } else {
+                                  setHistory((items) => [...items.slice(-39), graph]);
+                                  setRedoStack([]);
+                                }
+                                pushGraph(
+                                  (prev) => ({
+                                    ...prev,
+                                    nodes: prev.nodes.map((item) => item.id === node.id ? { ...item, mix } : item),
+                                  }),
+                                  false
+                                );
+                              }}
+                            />
+                          </label>
+                          <select
+                            aria-label="Blend with input"
+                            value={node.mixBlend ?? "source-over"}
+                            onChange={(event) => {
+                              const mixBlend = event.target.value as GlobalCompositeOperation;
+                              pushGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((item) => item.id === node.id ? { ...item, mixBlend } : item),
+                              }));
+                            }}
+                          >
+                            {FLOW_MIX_MODES.map((mode) => (
+                              <option key={mode} value={mode}>{mode === "source-over" ? "normal" : mode}</option>
+                            ))}
+                          </select>
+                        </>
+                      )}
+                      {incomingCount > 1 && (
+                        <label>
+                          Layers
+                          <select
+                            aria-label="Layer blend mode"
+                            value={node.mergeBlend ?? "source-over"}
+                            onChange={(event) => {
+                              const mergeBlend = event.target.value as GlobalCompositeOperation;
+                              pushGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((item) => item.id === node.id ? { ...item, mergeBlend } : item),
+                              }));
+                            }}
+                          >
+                            {FLOW_MIX_MODES.map((mode) => (
+                              <option key={mode} value={mode}>{mode === "source-over" ? "normal" : mode}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  )}
 
                   {/* SOURCE BODY */}
                   {node.kind === "source" && (
                     <div className="fl-node__body">
-                      <canvas
-                        ref={(el) => { sourceCanvasRefs.current[node.id] = el; }}
-                        className="fl-node__preview"
-                      />
+                      <div className="fl-node__preview-wrap">
+                        <canvas
+                          ref={(el) => { sourceCanvasRefs.current[node.id] = el; }}
+                          className="fl-node__preview"
+                        />
+                        <button
+                          type="button"
+                          className="fl-preview-expand nodrag"
+                          title="View full-size source image"
+                          aria-label="View full-size source image"
+                          onClick={() => setExpandedPreviewNodeId(node.id)}
+                        >
+                          <Maximize2 size={12} />
+                        </button>
+                      </div>
                       <button
                         type="button"
                         className="fl-options-toggle nodrag"
@@ -963,7 +2037,7 @@ export function Flow({
                             className="fl-source-chip"
                             onClick={() => setSourcePickerNodeId((c) => (c === node.id ? null : node.id))}
                           >
-                            <img src={sourceThumbUrl} alt="" />
+                            <img src={sourceThumbUrls[node.id]} alt="" />
                             <span>{node.sourceName ?? LIBRARY_ITEMS[0].title}</span>
                             <ChevronRight size={12} />
                           </button>
@@ -978,12 +2052,15 @@ export function Flow({
                                   type="button"
                                   className="fl-source-pick-item"
                                   onClick={() => {
-                                    setLocalUploadUrl(null);
                                     setLocalSourceItem(it);
                                     setSourceVersion((v) => v + 1);
                                     setGraph((prev) => ({
                                       ...prev,
-                                      nodes: prev.nodes.map((n) => (n.id === node.id ? { ...n, sourceName: it.title } : n)),
+                                      nodes: prev.nodes.map((n) =>
+                                        n.id === node.id
+                                          ? { ...n, sourceName: it.title, sourceItemId: it.id, sourceUrl: undefined }
+                                          : n
+                                      ),
                                     }));
                                     setSourcePickerNodeId(null);
                                   }}
@@ -995,12 +2072,107 @@ export function Flow({
                           )}
                         </div>
                       )}
+                      {node.optionsOpen && (
+                        <div className="fl-options-body nodrag">
+                          <SelectField
+                            label="Image fit"
+                            value={node.sourceImageFit ?? "Fill"}
+                            options={["Fill", "Fit"]}
+                            onChange={(sourceImageFit) =>
+                              setGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((n) =>
+                                  n.id === node.id
+                                    ? { ...n, sourceImageFit: sourceImageFit as FlowSourceImageFit }
+                                    : n
+                                ),
+                              }))
+                            }
+                          />
+                          <SelectField
+                            label="Blend"
+                            value={node.sourceBlendMode ?? "Normal"}
+                            options={FLOW_SOURCE_BLEND_MODES}
+                            onChange={(sourceBlendMode) =>
+                              setGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((n) =>
+                                  n.id === node.id
+                                    ? { ...n, sourceBlendMode: sourceBlendMode as FlowSourceBlendMode }
+                                    : n
+                                ),
+                              }))
+                            }
+                          />
+                          <SliderField
+                            label="Opacity"
+                            value={node.sourceOpacity ?? 100}
+                            min={0}
+                            max={100}
+                            suffix="%"
+                            onChange={(sourceOpacity) =>
+                              setGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((n) =>
+                                  n.id === node.id ? { ...n, sourceOpacity } : n
+                                ),
+                              }))
+                            }
+                          />
+                          <SliderField
+                            label="Scale"
+                            value={node.sourceScale ?? 100}
+                            min={10}
+                            max={200}
+                            suffix="%"
+                            onChange={(sourceScale) =>
+                              setGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((n) =>
+                                  n.id === node.id ? { ...n, sourceScale } : n
+                                ),
+                              }))
+                            }
+                          />
+                          <XYPadField
+                            label="Position"
+                            x={node.sourcePositionX ?? 50}
+                            y={node.sourcePositionY ?? 50}
+                            previewDataUrl={sourceThumbUrls[node.id]}
+                            onChange={(sourcePositionX, sourcePositionY) =>
+                              setGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((n) =>
+                                  n.id === node.id
+                                    ? { ...n, sourcePositionX, sourcePositionY }
+                                    : n
+                                ),
+                              }))
+                            }
+                          />
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {/* STYLE BODY */}
                   {node.kind === "style" && (
                     <div className="fl-node__body">
+                      <div className="nodrag" style={{ marginBottom: 6 }}>
+                        <SelectField
+                          label="Stack Mode"
+                          value={node.styleLayerMode ?? "replace"}
+                          options={["replace", "overlay", "source-sample"]}
+                          onChange={(val) =>
+                            pushGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, styleLayerMode: val as FlowStyleLayerMode } : n
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
                       <button
                         type="button"
                         className="fl-options-toggle nodrag"
@@ -1011,7 +2183,7 @@ export function Flow({
                           }))
                         }
                       >
-                        <span>Options</span>
+                        <span>Effect settings</span>
                         <ChevronDown size={12} style={{ transform: node.optionsOpen ? "rotate(180deg)" : undefined }} />
                       </button>
                       {node.optionsOpen && (() => {
@@ -1080,6 +2252,21 @@ export function Flow({
                                   />
                                 </div>
                                 <SelectField
+                                  label="Letter Colour"
+                                  value={cfg.characterColorMode}
+                                  options={["Original Palette", "Ink"]}
+                                  onChange={(characterColorMode) =>
+                                    patchStyle({ characterColorMode: characterColorMode as StudioState["characterColorMode"] })
+                                  }
+                                />
+                                {cfg.characterColorMode === "Ink" && (
+                                  <ColorPickerField
+                                    label="Ink"
+                                    value={cfg.characterInk}
+                                    onChange={(characterInk) => patchStyle({ characterInk })}
+                                  />
+                                )}
+                                <SelectField
                                   label="Blend Mode"
                                   value={cfg.blendMode}
                                   options={["Normal", "Overlay", "Color Dodge", "Screen", "Lighter"]}
@@ -1131,145 +2318,364 @@ export function Flow({
                           }))
                         }
                       >
-                        <span>Options</span>
+                        <span>Effect settings</span>
                         <ChevronDown size={12} style={{ transform: node.optionsOpen ? "rotate(180deg)" : undefined }} />
                       </button>
-                      {node.optionsOpen && (() => {
-                        const fx = node.effect!;
-                        const setParam = (key: string, val: number | string | boolean) =>
-                          setGraph((prev) => ({
-                            ...prev,
-                            nodes: prev.nodes.map((n) =>
-                              n.id === node.id && n.effect
-                                ? { ...n, effect: { ...n.effect, params: { ...n.effect.params, [key]: val } } }
-                                : n
-                            ),
-                          }));
-                        return (
-                          <div className="fl-options-body nodrag">
-                            {"positionX" in fx.params && (
-                              <XYPadField
-                                label="Position"
-                                x={Number(fx.params.positionX ?? 50)}
-                                y={Number(fx.params.positionY ?? 50)}
-                                previewDataUrl={sourceThumbUrl}
-                                onChange={(px, py) => {
-                                  setParam("positionX", px);
-                                  setParam("positionY", py);
-                                }}
-                              />
-                            )}
-                            {"centerX" in fx.params && (
-                              <XYPadField
-                                label="Center"
-                                x={Number(fx.params.centerX ?? 50)}
-                                y={Number(fx.params.centerY ?? 50)}
-                                previewDataUrl={sourceThumbUrl}
-                                onChange={(px, py) => {
-                                  setParam("centerX", px);
-                                  setParam("centerY", py);
-                                }}
-                              />
-                            )}
-                            {Object.entries(fx.params).map(([k, v]) => {
-                              if (k === "positionX" || k === "positionY" || k === "centerX" || k === "centerY") return null;
-                              if (typeof v === "number") {
-                                const isFraction = k === "midtone" || k === "gamma" || k === "gain";
-                                const isDecimal = k === "animationSpeed";
-                                const min =
-                                  k === "vibrance"
-                                    ? -100
-                                    : k === "hue"
-                                      ? -180
-                                      : k === "lift"
-                                        ? -40
-                                        : isFraction
-                                          ? 0.4
-                                          : k === "whitePoint"
-                                            ? 130
-                                            : 0;
-                                const max =
-                                  k === "maxObjects"
-                                    ? 120
-                                    : k === "boundSize"
-                                      ? 300
-                                      : k === "animationSpeed"
-                                        ? 3
-                                        : k === "saturation"
-                                    ? 200
-                                    : k === "hue"
-                                      ? 180
-                                      : k === "angle"
-                                        ? 360
-                                        : isFraction
-                                          ? 2.2
-                                          : k === "offset"
-                                            ? 25
-                                            : k === "blackPoint"
-                                              ? 120
-                                              : k === "whitePoint"
-                                                ? 255
-                                                : 100;
-                                return (
-                                  <SliderField
-                                    key={k}
-                                    label={k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase())}
-                                    value={v}
-                                    min={min}
-                                    max={max}
-                                    step={isFraction ? 0.05 : isDecimal ? 0.1 : 1}
-                                    onChange={(nv) => setParam(k, nv)}
-                                  />
-                                );
+                      {node.optionsOpen && (
+                        <div className="fl-options-body nodrag">
+                          <FlowEffectSettings
+                            effect={node.effect}
+                            previewDataUrl={primarySourceThumbUrl}
+                            onChange={(key, value) =>
+                              setGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((n) =>
+                                  n.id === node.id && n.effect
+                                    ? { ...n, effect: { ...n.effect, params: { ...n.effect.params, [key]: value } } }
+                                    : n
+                                ),
+                              }))
+                            }
+                          />
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* MASK / FIELD BODY */}
+                  {node.kind === "mask" && (
+                    <div className="fl-node__body">
+                      <div className="fl-node__preview-wrap">
+                        <canvas
+                          ref={(el) => { outputCanvasRefs.current[node.id] = el; }}
+                          className="fl-node__preview"
+                        />
+                      </div>
+                      <div className="fl-options-body nodrag">
+                        <SelectField
+                          label="Field Type"
+                          value={node.maskType ?? "luminance"}
+                          options={["luminance", "edge", "chroma", "voronoi", "subject", "radial", "linear", "noise", "checker"]}
+                          onChange={(val) =>
+                            pushGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, maskType: val as FlowMaskType } : n
+                              ),
+                            }))
+                          }
+                        />
+                        {(node.maskType === "luminance" || node.maskType === "edge" || node.maskType === "noise" || node.maskType === "voronoi" || !node.maskType) && (
+                          <>
+                            <SliderField
+                              label="Min"
+                              value={node.maskConfig?.min ?? 40}
+                              min={0}
+                              max={100}
+                              onChange={(min) =>
+                                setGraph((prev) => ({
+                                  ...prev,
+                                  nodes: prev.nodes.map((n) =>
+                                    n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), min } } : n
+                                  ),
+                                }))
                               }
-                              if (typeof v === "boolean") {
-                                if (k !== "showCoordinates" && k !== "showTrails") return null;
-                                return (
-                                  <ToggleField
-                                    key={k}
-                                    label={k.replace(/([A-Z])/g, " $1").replace(/^./, (c) => c.toUpperCase())}
-                                    checked={v}
-                                    onChange={(nv) => setParam(k, nv)}
-                                  />
-                                );
+                            />
+                            <SliderField
+                              label="Max"
+                              value={node.maskConfig?.max ?? 100}
+                              min={0}
+                              max={100}
+                              onChange={(max) =>
+                                setGraph((prev) => ({
+                                  ...prev,
+                                  nodes: prev.nodes.map((n) =>
+                                    n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), max } } : n
+                                  ),
+                                }))
                               }
-                              if (typeof v === "string" && v.startsWith("#")) {
-                                return <ColorPickerField key={k} label="Colour" value={v} onChange={(c) => setParam(k, c)} />;
+                            />
+                          </>
+                        )}
+                        {node.maskType === "chroma" && (
+                          <>
+                            <ColorPickerField
+                              label="Target Color"
+                              value={node.maskConfig?.colorHex ?? "#c9a45c"}
+                              onChange={(colorHex) =>
+                                setGraph((prev) => ({
+                                  ...prev,
+                                  nodes: prev.nodes.map((n) =>
+                                    n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), colorHex } } : n
+                                  ),
+                                }))
                               }
-                              if (typeof v === "string") {
-                                return (
-                                  <SelectField
-                                    key={k}
-                                    label={k.replace(/^./, (c) => c.toUpperCase())}
-                                    value={v}
-                                    options={
-                                      k === "shape"
-                                        ? ["Round", "Rectangular"]
-                                        : k === "lineStyle"
-                                          ? ["Straight", "Curved", "Snake", "Lightning"]
-                                        : k === "colour"
-                                          ? ["From image", "Black", "White"]
-                                          : ["Dots", "Squares", "Lines"]
-                                    }
-                                    onChange={(nv) => setParam(k, nv)}
-                                  />
-                                );
+                            />
+                            <SliderField
+                              label="Tolerance"
+                              value={node.maskConfig?.tolerance ?? 35}
+                              min={5}
+                              max={100}
+                              onChange={(tolerance) =>
+                                setGraph((prev) => ({
+                                  ...prev,
+                                  nodes: prev.nodes.map((n) =>
+                                    n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), tolerance } } : n
+                                  ),
+                                }))
                               }
-                              return null;
-                            })}
-                          </div>
-                        );
-                      })()}
+                            />
+                          </>
+                        )}
+                        {(node.maskType === "linear") && (
+                          <>
+                            <SliderField
+                              label="Angle"
+                              value={node.maskConfig?.angle ?? 0}
+                              min={0}
+                              max={360}
+                              onChange={(angle) =>
+                                setGraph((prev) => ({
+                                  ...prev,
+                                  nodes: prev.nodes.map((n) =>
+                                    n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), angle } } : n
+                                  ),
+                                }))
+                              }
+                            />
+                            <SliderField
+                              label="Split"
+                              value={node.maskConfig?.offset ?? 50}
+                              min={0}
+                              max={100}
+                              onChange={(offset) =>
+                                setGraph((prev) => ({
+                                  ...prev,
+                                  nodes: prev.nodes.map((n) =>
+                                    n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), offset } } : n
+                                  ),
+                                }))
+                              }
+                            />
+                          </>
+                        )}
+                        {(node.maskType === "radial" || node.maskType === "subject") && (
+                          <SliderField
+                            label="Radius"
+                            value={node.maskConfig?.radius ?? 45}
+                            min={5}
+                            max={100}
+                            onChange={(radius) =>
+                              setGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((n) =>
+                                  n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), radius } } : n
+                                ),
+                              }))
+                            }
+                          />
+                        )}
+                        {(node.maskType === "checker" || node.maskType === "noise" || node.maskType === "edge" || node.maskType === "voronoi") && (
+                          <SliderField
+                            label="Scale"
+                            value={node.maskConfig?.scale ?? 6}
+                            min={1}
+                            max={24}
+                            onChange={(scale) =>
+                              setGraph((prev) => ({
+                                ...prev,
+                                nodes: prev.nodes.map((n) =>
+                                  n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), scale } } : n
+                                ),
+                              }))
+                            }
+                          />
+                        )}
+                        <SliderField
+                          label="Feather"
+                          value={node.maskConfig?.feather ?? 15}
+                          min={0}
+                          max={60}
+                          onChange={(feather) =>
+                            setGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), feather } } : n
+                              ),
+                            }))
+                          }
+                        />
+                        <ToggleField
+                          label="Invert Mask"
+                          checked={Boolean(node.maskConfig?.invert)}
+                          onChange={(invert) =>
+                            pushGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, maskConfig: { ...(n.maskConfig ?? {}), invert } } : n
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* MIX / COMPOSITE BODY */}
+                  {node.kind === "mix" && (
+                    <div className="fl-node__body">
+                      <div className="fl-node__preview-wrap">
+                        <canvas
+                          ref={(el) => { outputCanvasRefs.current[node.id] = el; }}
+                          className="fl-node__preview"
+                        />
+                      </div>
+                      <div className="fl-options-body nodrag">
+                        <SelectField
+                          label="Blend"
+                          value={node.mixOperation ?? "mix"}
+                          options={["mix", "add", "multiply", "screen", "overlay", "difference", "darken", "lighten", "color-dodge"]}
+                          onChange={(val) =>
+                            pushGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, mixOperation: val as FlowMixOperation } : n
+                              ),
+                            }))
+                          }
+                        />
+                        <SliderField
+                          label="Factor"
+                          value={node.mix ?? 100}
+                          min={0}
+                          max={100}
+                          onChange={(mix) =>
+                            setGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, mix } : n
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* MULTI-MIX / REGION ROUTER BODY */}
+                  {node.kind === "multiMix" && (
+                    <div className="fl-node__body">
+                      <div className="fl-node__preview-wrap">
+                        <canvas
+                          ref={(el) => { outputCanvasRefs.current[node.id] = el; }}
+                          className="fl-node__preview"
+                        />
+                      </div>
+                      <div className="fl-options-body nodrag">
+                        <SelectField
+                          label="Region Driver"
+                          value={node.multiMixMode ?? "bands"}
+                          options={["bands", "radial", "linear", "voronoi", "checker", "mask"]}
+                          onChange={(val) =>
+                            pushGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, multiMixMode: val as FlowMultiMixDriver } : n
+                              ),
+                            }))
+                          }
+                        />
+                        <SliderField
+                          label="Feather"
+                          value={node.multiMixFeather ?? 25}
+                          min={0}
+                          max={100}
+                          onChange={(multiMixFeather) =>
+                            setGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, multiMixFeather } : n
+                              ),
+                            }))
+                          }
+                        />
+                        <SliderField
+                          label="Variation"
+                          value={node.multiMixSeed ?? 1}
+                          min={1}
+                          max={24}
+                          onChange={(multiMixSeed) =>
+                            setGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, multiMixSeed } : n
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* MASK MATH BODY */}
+                  {node.kind === "maskMath" && (
+                    <div className="fl-node__body">
+                      <div className="fl-node__preview-wrap">
+                        <canvas
+                          ref={(el) => { outputCanvasRefs.current[node.id] = el; }}
+                          className="fl-node__preview"
+                        />
+                      </div>
+                      <div className="fl-options-body nodrag">
+                        <SelectField
+                          label="Operation"
+                          value={node.maskMathOp ?? "invert"}
+                          options={["invert", "multiply", "max", "subtract", "ramp", "feather"]}
+                          onChange={(val) =>
+                            pushGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, maskMathOp: val as FlowMaskMathOp } : n
+                              ),
+                            }))
+                          }
+                        />
+                        <SliderField
+                          label="Value / Cutoff"
+                          value={node.maskMathValue ?? 50}
+                          min={0}
+                          max={100}
+                          onChange={(maskMathValue) =>
+                            setGraph((prev) => ({
+                              ...prev,
+                              nodes: prev.nodes.map((n) =>
+                                n.id === node.id ? { ...n, maskMathValue } : n
+                              ),
+                            }))
+                          }
+                        />
+                      </div>
                     </div>
                   )}
 
                   {/* OUTPUT BODY */}
                   {node.kind === "output" && (
                     <div className="fl-node__body">
-                      <canvas
-                        ref={(el) => { outputCanvasRefs.current[node.id] = el; }}
-                        className="fl-node__preview"
-                      />
+                      <div className="fl-node__preview-wrap">
+                        <canvas
+                          ref={(el) => { outputCanvasRefs.current[node.id] = el; }}
+                          className="fl-node__preview"
+                        />
+                        <button
+                          type="button"
+                          className="fl-preview-expand nodrag"
+                          title="View full-resolution output"
+                          aria-label="View full-resolution output"
+                          onClick={() => setExpandedPreviewNodeId(node.id)}
+                        >
+                          <Maximize2 size={12} />
+                        </button>
+                      </div>
                       <div className="fl-node__size nodrag">
                         <button
                           type="button"
@@ -1380,11 +2786,64 @@ export function Flow({
           </div>
 
           {/* FLOW BOTTOM ACTION BAR */}
-          <nav className="action-bar fl-actions" aria-label="Flow actions">
-            <button type="button" className="gl-action-btn" onClick={handleAddNode}>
-              <Plus size={14} />
-              <span>Add node</span>
-            </button>
+          <nav className="action-bar fl-actions" aria-label="Graph actions">
+            <div className="gl-export-anchor">
+              <button
+                type="button"
+                className="gl-action-btn"
+                onClick={() => setAddNodeMenuOpen((o) => !o)}
+                title="Add any node (Shift+A)"
+              >
+                <Plus size={14} />
+                <span>Add node</span>
+              </button>
+              {addNodeMenuOpen && (
+                <div className="export-pop fl-add-pop" role="menu" aria-label="Add Graph Node">
+                  <div className="export-pop-section">
+                    <span className="export-pop-label">GENERATORS &amp; STYLIZE</span>
+                    <div className="fl-add-list">
+                      <button type="button" onClick={() => handleAddUtilityNode("source")}>
+                        Source (Image / Video / Gradient)
+                      </button>
+                      <button type="button" onClick={() => { handleAddNode("characters"); setAddNodeMenuOpen(false); }}>
+                        Style Node (ASCII / Dots / Track / Any)
+                      </button>
+                      <button type="button" onClick={() => handleAddUtilityNode("output")}>
+                        Output Node
+                      </button>
+                    </div>
+                  </div>
+                  <div className="export-pop-section">
+                    <span className="export-pop-label">COMPOSITORS (UNLIMITED MIXING)</span>
+                    <div className="fl-add-list">
+                      <button type="button" onClick={() => handleAddUtilityNode("mix")}>
+                        Mix / Composite (A + B + Mask)
+                      </button>
+                      <button type="button" onClick={() => handleAddUtilityNode("multiMix")}>
+                        Multi-Zone Router (4 Slots + Driver)
+                      </button>
+                    </div>
+                  </div>
+                  <div className="export-pop-section">
+                    <span className="export-pop-label">MASKS &amp; SPATIAL FIELDS</span>
+                    <div className="fl-add-list">
+                      <button type="button" onClick={() => handleAddUtilityNode("mask", "luminance")}>
+                        Luminance / Edge / Chroma Mask
+                      </button>
+                      <button type="button" onClick={() => handleAddUtilityNode("mask", "voronoi")}>
+                        Voronoi / Noise / Checker Field
+                      </button>
+                      <button type="button" onClick={() => handleAddUtilityNode("mask", "radial")}>
+                        Radial / Linear / Subject Field
+                      </button>
+                      <button type="button" onClick={() => handleAddUtilityNode("maskMath")}>
+                        Mask Math (Invert / AND / OR / Feather)
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
             <button type="button" className="gl-action-btn" onClick={handleFitContent}>
               <span>Fit content</span>
             </button>
@@ -1394,7 +2853,7 @@ export function Flow({
                 <span>Export</span>
               </button>
               {exportOpen && (
-                <div className="export-pop" role="dialog" aria-label="Flow export options">
+                <div className="export-pop" role="dialog" aria-label="Graph export options">
                   <div className="export-pop-section">
                     <span className="export-pop-label">FORMAT</span>
                     <div className="gl-export-grid-4">
@@ -1487,7 +2946,7 @@ export function Flow({
                             tempCanvas.width = gifW;
                             tempCanvas.height = gifH;
                             const ctx = tempCanvas.getContext("2d", { willReadFrequently: true })!;
-                            setToast("Rendering Flow GIF · 0%");
+                            setToast("Rendering Graph GIF · 0%");
 
                             await encodeGif(
                               frameCount,
@@ -1503,15 +2962,15 @@ export function Flow({
                                 return ctx.getImageData(0, 0, gifW, gifH).data;
                               },
                               "glyphlab-flow.gif",
-                              (p) => setToast(`Rendering Flow GIF · ${Math.round(p * 100)}%`)
+                              (p) => setToast(`Rendering Graph GIF · ${Math.round(p * 100)}%`)
                             );
-                            setToast(`Exported Flow GIF (${exportDuration}s)`);
+                            setToast(`Exported Graph GIF (${exportDuration}s)`);
                           } else if (exportFormat === "MP4") {
                             const targetMax = exportScale >= 2 ? 1280 : 960;
                             const scale = Math.min(exportScale, targetMax / Math.max(outW, outH));
                             const recW = Math.max(2, Math.round(outW * scale) & ~1);
                             const recH = Math.max(2, Math.round(outH * scale) & ~1);
-                            setToast("Rendering Flow video · 0%");
+                            setToast("Rendering Graph video · 0%");
                             const ext = await recordRenderedVideo({
                               width: recW,
                               height: recH,
@@ -1522,21 +2981,21 @@ export function Flow({
                                 ctx.imageSmoothingEnabled = true;
                                 ctx.drawImage(frame, 0, 0, w, h);
                               },
-                              onProgress: (p) => setToast(`Rendering Flow video · ${Math.round(p * 100)}%`),
+                              onProgress: (p) => setToast(`Rendering Graph video · ${Math.round(p * 100)}%`),
                               signal: abortController?.signal,
                             });
                             setToast(
                               ext === "mp4"
-                                ? `Exported Flow MP4 (${exportDuration}s)`
-                                : "MP4 unsupported here — exported Flow WebM instead."
+                                ? `Exported Graph MP4 (${exportDuration}s)`
+                                : "MP4 unsupported here — exported Graph WebM instead."
                             );
                           }
                         } catch (err) {
                           console.error("Export failed:", err);
                           setToast(
                             err instanceof DOMException && err.name === "AbortError"
-                              ? "Flow video export canceled."
-                              : "Flow animated export failed"
+                              ? "Graph video export canceled."
+                              : "Graph animated export failed"
                           );
                         } finally {
                           exportAbortRef.current = null;
@@ -1546,7 +3005,7 @@ export function Flow({
                         const fullCanvas = evaluateNodeChain(outNode.id, outW, outH, 0);
                         exportStudioOutput(fullCanvas, exportFormat, exportScale, studioState, "glyphlab-flow");
                         setExportOpen(false);
-                        setToast(`Exported Flow ${exportFormat} (${exportScale}×)`);
+                        setToast(`Exported Graph ${exportFormat} (${exportScale}×)`);
                       }
                     }}
                   >
@@ -1562,9 +3021,9 @@ export function Flow({
             <div className="gl-mobile-actions">
               <button type="button" onClick={() => setMobileEffectsOpen((o) => !o)}>
                 <SlidersHorizontal size={13} />
-                <span>Effects</span>
+                <span>{leftPanel === "effects" ? "Effects" : "Styles"}</span>
               </button>
-              <button type="button" onClick={handleAddNode}>
+              <button type="button" onClick={() => handleAddNode()}>
                 <Plus size={13} />
                 <span>Add node</span>
               </button>
@@ -1579,7 +3038,7 @@ export function Flow({
                   if (!outNode) return;
                   const fullCanvas = evaluateNodeChain(outNode.id, outNode.outputWidth ?? 1000, outNode.outputHeight ?? 1000);
                   exportStudioOutput(fullCanvas, "PNG", 2, studioState, "glyphlab-flow");
-                  setToast("Exported Flow PNG (2×)");
+                  setToast("Exported Graph PNG (2×)");
                 }}
               >
                 <Download size={13} />
@@ -1589,6 +3048,48 @@ export function Flow({
           </div>
         </main>
       </div>
+
+      {expandedPreviewNodeId && (() => {
+        const previewNode = graph.nodes.find((node) => node.id === expandedPreviewNodeId);
+        if (!previewNode) return null;
+        const isSource = previewNode.kind === "source";
+        const width = isSource
+          ? "Full source resolution"
+          : `${previewNode.outputWidth ?? 1000} × ${previewNode.outputHeight ?? 1000} px`;
+        return (
+          <div
+            className="fl-full-preview"
+            role="dialog"
+            aria-modal="true"
+            aria-label={isSource ? "Full-size source image" : "Full-resolution output image"}
+            onPointerDown={(event) => {
+              if (event.target === event.currentTarget) setExpandedPreviewNodeId(null);
+            }}
+          >
+            <div className="fl-full-preview__panel">
+              <div className="fl-full-preview__head">
+                <div>
+                  <strong>{isSource ? previewNode.sourceName ?? "Source image" : "Output preview"}</strong>
+                  <span>{width}</span>
+                </div>
+                <button
+                  type="button"
+                  className="gl-icon-btn"
+                  aria-label="Close full-size preview"
+                  title="Close preview"
+                  onClick={() => setExpandedPreviewNodeId(null)}
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="fl-full-preview__canvas-wrap">
+                <canvas ref={expandedPreviewCanvasRef} />
+              </div>
+              <div className="fl-full-preview__foot">Press Esc or click outside to close</div>
+            </div>
+          </div>
+        );
+      })()}
 
       {toast && (
         <div className="gl-toast" role="status">
@@ -1600,7 +3101,7 @@ export function Flow({
               className="gl-toast-cancel"
               onClick={() => {
                 exportAbortRef.current?.abort();
-                setToast("Canceling Flow video export...");
+                setToast("Canceling Graph video export...");
               }}
             >
               Cancel

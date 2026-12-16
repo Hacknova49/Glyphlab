@@ -27,7 +27,7 @@ export interface RenderedVideoExportOptions {
 }
 
 const EXPORT_FPS = 30;
-const EXPORT_BITRATE = 12_000_000;
+const EXPORT_BITRATE_720P = 12_000_000;
 
 const FORMAT_CANDIDATES: Array<{
   format: "mp4" | "webm";
@@ -64,8 +64,10 @@ async function exportCandidate(
   frameDurationSeconds: number
 ): Promise<VideoExportFormat | null> {
   const { width, height, signal } = options;
+  const pixelScale = (width * height) / (1280 * 720);
+  const bitrate = Math.max(2_000_000, Math.round(EXPORT_BITRATE_720P * pixelScale));
   const quality = new Quality({
-    bitrate: EXPORT_BITRATE,
+    bitrate,
     bitrateMode: "variable",
   });
   const codec = await getFirstEncodableVideoCodec(candidate.codecs, {

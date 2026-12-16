@@ -76,6 +76,7 @@ const COLOR_PRESET_CSS: Record<string, string> = {
 
 const imageElementCache = new Map<string, HTMLImageElement>();
 const imageLoadCallbacks = new Map<string, Set<() => void>>();
+const imageLoadErrorCallbacks = new Map<string, Set<() => void>>();
 
 function getLoadingCanvas(item: LibraryItem): HTMLCanvasElement {
   const w = 640;
@@ -93,7 +94,8 @@ function getLoadingCanvas(item: LibraryItem): HTMLCanvasElement {
 
 export function loadLibrarySource(
   item: LibraryItem,
-  onLoad?: () => void
+  onLoad?: () => void,
+  onError?: () => void
 ): HTMLImageElement | HTMLCanvasElement {
   if (item.url) {
     let img = imageElementCache.get(item.url);
@@ -108,11 +110,19 @@ export function loadLibrarySource(
           cbs.clear();
         }
       };
+      img.onerror = () => {
+        const cbs = imageLoadErrorCallbacks.get(url);
+        if (cbs) {
+          cbs.forEach((cb) => cb());
+          cbs.clear();
+        }
+      };
       img.src = url;
       imageElementCache.set(url, img);
     }
-    if (img.complete && img.naturalWidth > 0) {
-      return img;
+    if (img.complete) {
+      if (img.naturalWidth > 0) return img;
+      onError?.();
     }
     if (onLoad) {
       let cbs = imageLoadCallbacks.get(item.url);
@@ -121,6 +131,14 @@ export function loadLibrarySource(
         imageLoadCallbacks.set(item.url, cbs);
       }
       cbs.add(onLoad);
+    }
+    if (onError) {
+      let cbs = imageLoadErrorCallbacks.get(item.url);
+      if (!cbs) {
+        cbs = new Set();
+        imageLoadErrorCallbacks.set(item.url, cbs);
+      }
+      cbs.add(onError);
     }
   }
   return getLoadingCanvas(item);
@@ -150,6 +168,22 @@ export function drawCoverImage(
     sy = (sh - ch) / 2;
   }
   ctx.drawImage(source, sx, sy, cw, ch, 0, 0, targetW, targetH);
+}
+
+export function drawContainImage(
+  ctx: CanvasRenderingContext2D,
+  source: HTMLImageElement | HTMLVideoElement | HTMLCanvasElement,
+  targetW: number,
+  targetH: number
+) {
+  const srcW = "videoWidth" in source ? source.videoWidth : "naturalWidth" in source ? source.naturalWidth : source.width;
+  const srcH = "videoHeight" in source ? source.videoHeight : "naturalHeight" in source ? source.naturalHeight : source.height;
+  if (srcW <= 0 || srcH <= 0 || targetW <= 0 || targetH <= 0) return;
+
+  const scale = Math.min(targetW / srcW, targetH / srcH);
+  const drawW = srcW * scale;
+  const drawH = srcH * scale;
+  ctx.drawImage(source, 0, 0, srcW, srcH, (targetW - drawW) / 2, (targetH - drawH) / 2, drawW, drawH);
 }
 
 function clampByte(n: number): number {
@@ -729,6 +763,7 @@ export function applyPostFXChain(
 ) {
   const w = canvas.width;
   const h = canvas.height;
+
   const enabled = state.postFXEnabled;
   const p = state.postFXParams;
   const isOn = (id: PostFXId) => (onlyIds ? onlyIds.includes(id) && enabled[id] : enabled[id]);
@@ -1091,6 +1126,33 @@ export function applyPostFXChain(
     };
     renderImageTrackEngine(ctx, snap, w, h, trackState, timeMs * t.animationSpeed);
   }
+
+  const flowEffectIds: PostFXId[] = [
+    "faceMapping",
+    "splitRender",
+    "segmentedBlur",
+    "datamosh",
+    "flashLight",
+    "receiptTicket",
+    "crt",
+    "oneBitDither",
+    "pinkPhosphor",
+  ];
+  for (const effectId of flowEffectIds) {
+    if (!isOn(effectId)) continue;
+    applySingleFlowEffect(
+      canvas,
+      {
+        effectId,
+        label: effectId,
+        category: "Post FX",
+        enabled: true,
+        params: { ...p[effectId] },
+      },
+      state,
+      timeMs
+    );
+  }
 }
 
 export function renderTextLayers(
@@ -1193,7 +1255,14 @@ export function renderStudioCanvas(
   state: StudioState,
   timeMs = 0,
   maskCanvas: HTMLCanvasElement | null = null,
-  options?: { width?: number; height?: number; skipText?: boolean; skipPostFX?: boolean }
+  options?: {
+    width?: number;
+    height?: number;
+    skipText?: boolean;
+    skipPostFX?: boolean;
+    previewMaskOverlay?: boolean;
+    transparentBackdrop?: boolean;
+  }
 ) {
   const srcW = "videoWidth" in source ? source.videoWidth : "naturalWidth" in source ? source.naturalWidth : source.width;
   const srcH = "videoHeight" in source ? source.videoHeight : "naturalHeight" in source ? source.naturalHeight : source.height;
@@ -1212,19 +1281,21 @@ export function renderStudioCanvas(
 
   // 1. Backdrop
   ctx.clearRect(0, 0, outW, outH);
-  if (state.backdropMode === "Solid Black") {
-    ctx.fillStyle = "#0a0a0a";
-    ctx.fillRect(0, 0, outW, outH);
-  } else if (state.backdropMode === "Blurred Image" || state.backdropMode === "Original Image") {
-    ctx.fillStyle = "#0a0a0a";
-    ctx.fillRect(0, 0, outW, outH);
-    ctx.save();
-    ctx.globalAlpha = state.backdropOpacity / 100;
-    if (state.backdropMode === "Blurred Image" && state.backdropSoftness > 0) {
-      ctx.filter = `blur(${state.backdropSoftness}px)`;
+  if (!options?.transparentBackdrop) {
+    if (state.backdropMode === "Solid Black") {
+      ctx.fillStyle = "#0a0a0a";
+      ctx.fillRect(0, 0, outW, outH);
+    } else if (state.backdropMode === "Blurred Image" || state.backdropMode === "Original Image") {
+      ctx.fillStyle = "#0a0a0a";
+      ctx.fillRect(0, 0, outW, outH);
+      ctx.save();
+      ctx.globalAlpha = state.backdropOpacity / 100;
+      if (state.backdropMode === "Blurred Image" && state.backdropSoftness > 0) {
+        ctx.filter = `blur(${state.backdropSoftness}px)`;
+      }
+      ctx.drawImage(prepared, 0, 0, outW, outH);
+      ctx.restore();
     }
-    ctx.drawImage(prepared, 0, 0, outW, outH);
-    ctx.restore();
   }
 
   // 2. Style Engine Render
@@ -1296,7 +1367,10 @@ export function renderStudioCanvas(
         const cx = x * cellW + cellW / 2 + anim.dx;
         const cy = y * cellH + cellH / 2 + anim.dy;
 
-        let fill = `rgb(${r},${g},${b})`;
+        let fill =
+          state.characterColorMode === "Ink"
+            ? state.characterInk
+            : `rgb(${r},${g},${b})`;
         if (engine === "disco") {
           const uni = state.uniformity / 100;
           const hueShift = ((covHash % 360) * (1 - uni) + ((x + y) * 14) * uni) % 360;
@@ -1408,7 +1482,7 @@ export function renderStudioCanvas(
     }
   } else {
     // Rich category-specific procedural shaders for Geometric, Print, Distort, Blur, Glitch, Light & Color, Glass, Material
-    renderExtendedStyleEngine(ctx, engineSource, outW, outH, state, timeMs);
+    renderExtendedStyleEngine(ctx, engineSource, outW, outH, state, timeMs, Boolean(options?.transparentBackdrop));
   }
 
   // 3. Depth Fog
@@ -1484,12 +1558,12 @@ export function renderStudioCanvas(
       ctx.drawImage(maskedStyled, 0, 0);
       ctx.restore();
 
-      if (state.maskShowOverlay) {
+      if (state.maskShowOverlay && options?.previewMaskOverlay) {
         const overlay = document.createElement("canvas");
         overlay.width = outW;
         overlay.height = outH;
         const overlayCtx = overlay.getContext("2d")!;
-        overlayCtx.fillStyle = "rgba(255, 56, 92, 0.25)";
+        overlayCtx.fillStyle = "rgba(201, 164, 92, 0.25)";
         overlayCtx.fillRect(0, 0, outW, outH);
         overlayCtx.globalCompositeOperation = "destination-in";
         overlayCtx.drawImage(maskCanvas, 0, 0, outW, outH);
@@ -1516,7 +1590,8 @@ function renderExtendedStyleEngine(
   w: number,
   h: number,
   state: StudioState,
-  timeMs: number
+  timeMs: number,
+  transparentBackdrop = false
 ) {
   const id = state.styleId;
   const def = getStyleById(id);
@@ -1532,12 +1607,14 @@ function renderExtendedStyleEngine(
     sCtx.drawImage(prepared, 0, 0, cols, rows);
     const px = sCtx.getImageData(0, 0, cols, rows).data;
 
-    if (id === "blueprint" || id === "cyanotype") {
-      ctx.fillStyle = id === "blueprint" ? "#0a224e" : "#0b2545";
-      ctx.fillRect(0, 0, w, h);
-    } else if (id === "comic" || id === "risograph" || id === "sketch" || id === "crosshatch" || id === "crumpled-print") {
-      ctx.fillStyle = "#f4efe6";
-      ctx.fillRect(0, 0, w, h);
+    if (!transparentBackdrop) {
+      if (id === "blueprint" || id === "cyanotype") {
+        ctx.fillStyle = id === "blueprint" ? "#0a224e" : "#0b2545";
+        ctx.fillRect(0, 0, w, h);
+      } else if (id === "comic" || id === "risograph" || id === "sketch" || id === "crosshatch" || id === "crumpled-print") {
+        ctx.fillStyle = "#f4efe6";
+        ctx.fillRect(0, 0, w, h);
+      }
     }
 
     const cw = w / cols;
@@ -1815,6 +1892,8 @@ export function renderStyleThumbnail(styleId: string, onLoad?: () => void): stri
     fontSize: 8,
     characterSetName: "Standard",
     customChars: def.defaults?.customChars ?? "@#S08Xx+=-;:. ",
+    characterColorMode: "Original Palette",
+    characterInk: "#ffffff",
     blendMode: def.defaults?.blendMode ?? "Normal",
     charOpacity: 100,
     invertMapping: false,
@@ -1896,6 +1975,325 @@ export function renderStyleThumbnail(styleId: string, onLoad?: () => void): stri
   return c.toDataURL("image/jpeg", 0.75);
 }
 
+function createEffectSnapshot(canvas: HTMLCanvasElement): HTMLCanvasElement {
+  const snap = document.createElement("canvas");
+  snap.width = canvas.width;
+  snap.height = canvas.height;
+  snap.getContext("2d")!.drawImage(canvas, 0, 0);
+  return snap;
+}
+
+function effectHash(x: number, y: number, timeMs = 0): number {
+  let hash = Math.imul(x + 1, 73856093) ^ Math.imul(y + 1, 19349663) ^ Math.floor(timeMs / 120);
+  hash = Math.imul(hash ^ (hash >>> 13), 1274126177);
+  return (hash >>> 0) / 4294967295;
+}
+
+function applyFaceMappingEffect(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  params: Record<string, number | string | boolean>
+) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const snap = createEffectSnapshot(canvas);
+  const snapCtx = snap.getContext("2d", { willReadFrequently: true })!;
+  const src = snapCtx.getImageData(0, 0, w, h);
+  const out = ctx.createImageData(w, h);
+  const cx = (Number(params.positionX ?? 50) / 100) * w;
+  const cy = (Number(params.positionY ?? 50) / 100) * h;
+  const radius = Math.min(w, h) * (Number(params.radius ?? 42) / 100);
+  const amount = Number(params.amount ?? 35) / 100;
+
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const dx = x - cx;
+      const dy = y - cy;
+      const dist = Math.sqrt(dx * dx + dy * dy);
+      let sx = x;
+      let sy = y;
+      if (dist < radius) {
+        const norm = dist / Math.max(1, radius);
+        const warp = 1 + amount * (1 - norm) * 0.48;
+        sx = cx + dx * warp;
+        sy = cy + dy * warp;
+      }
+      const sampleX = Math.max(0, Math.min(w - 1, Math.round(sx)));
+      const sampleY = Math.max(0, Math.min(h - 1, Math.round(sy)));
+      const srcIndex = (sampleY * w + sampleX) * 4;
+      const dstIndex = (y * w + x) * 4;
+      out.data[dstIndex] = src.data[srcIndex];
+      out.data[dstIndex + 1] = src.data[srcIndex + 1];
+      out.data[dstIndex + 2] = src.data[srcIndex + 2];
+      out.data[dstIndex + 3] = 255;
+    }
+  }
+
+  ctx.putImageData(out, 0, 0);
+  const mesh = Number(params.mesh ?? 50) / 100;
+  if (mesh > 0) {
+    ctx.save();
+    ctx.strokeStyle = `rgba(255,255,255,${0.06 + mesh * 0.12})`;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, radius * 0.72, radius, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    for (let i = 1; i < 7; i += 1) {
+      const offset = (i / 7 - 0.5) * radius * 1.35;
+      ctx.beginPath();
+      ctx.moveTo(cx + offset, cy - radius);
+      ctx.quadraticCurveTo(cx + offset * 0.45, cy, cx + offset, cy + radius);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function applySplitRenderEffect(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  params: Record<string, number | string | boolean>
+) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const snap = createEffectSnapshot(canvas);
+  const segments = Math.max(2, Math.min(24, Math.round(Number(params.segments ?? 6))));
+  const offset = Number(params.offset ?? 18);
+  const jitter = Number(params.jitter ?? 20);
+  const direction = String(params.direction ?? "Horizontal");
+  const vertical = direction === "Vertical";
+  ctx.save();
+  ctx.clearRect(0, 0, w, h);
+  for (let i = 0; i < segments; i += 1) {
+    const size = vertical ? w / segments : h / segments;
+    const start = Math.round(i * size);
+    const end = Math.round((i + 1) * size);
+    const shift = (i % 2 === 0 ? 1 : -1) * (offset + effectHash(i, 4) * jitter);
+    ctx.save();
+    ctx.beginPath();
+    if (vertical) ctx.rect(start, 0, end - start, h);
+    else ctx.rect(0, start, w, end - start);
+    ctx.clip();
+    ctx.drawImage(snap, vertical ? shift : 0, vertical ? 0 : shift);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function applySegmentedBlurEffect(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  params: Record<string, number | string | boolean>
+) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const snap = createEffectSnapshot(canvas);
+  const segments = Math.max(2, Math.min(24, Math.round(Number(params.segments ?? 6))));
+  const amount = Number(params.amount ?? 30);
+  const focus = Number(params.focus ?? 50) / 100;
+  const vertical = String(params.direction ?? "Horizontal") === "Vertical";
+  ctx.save();
+  ctx.clearRect(0, 0, w, h);
+  for (let i = 0; i < segments; i += 1) {
+    const size = vertical ? w / segments : h / segments;
+    const start = Math.round(i * size);
+    const end = Math.round((i + 1) * size);
+    const center = (start + end) / 2;
+    const position = vertical ? center / w : center / h;
+    const blur = amount * (0.25 + Math.abs(position - focus) * 1.5);
+    ctx.save();
+    ctx.beginPath();
+    if (vertical) ctx.rect(start, 0, end - start, h);
+    else ctx.rect(0, start, w, end - start);
+    ctx.clip();
+    ctx.filter = `blur(${blur.toFixed(1)}px)`;
+    ctx.drawImage(snap, 0, 0);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+function applyDatamoshEffect(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  params: Record<string, number | string | boolean>,
+  timeMs: number
+) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const snap = createEffectSnapshot(canvas);
+  const blockSize = Math.max(4, Math.round(Number(params.blockSize ?? 24)));
+  const amount = Number(params.amount ?? 45) / 100;
+  const drift = Number(params.drift ?? 35);
+  ctx.save();
+  ctx.clearRect(0, 0, w, h);
+  for (let y = 0; y < h; y += blockSize) {
+    for (let x = 0; x < w; x += blockSize) {
+      const bw = Math.min(blockSize, w - x);
+      const bh = Math.min(blockSize, h - y);
+      const seed = effectHash(x / blockSize, y / blockSize, timeMs);
+      const shiftX = Math.round((seed - 0.5) * drift * amount * 2);
+      const shiftY = Math.round((effectHash(y / blockSize, x / blockSize, timeMs) - 0.5) * drift * amount);
+      const sx = Math.max(0, Math.min(w - bw, x + shiftX));
+      const sy = Math.max(0, Math.min(h - bh, y + shiftY));
+      ctx.drawImage(snap, sx, sy, bw, bh, x, y, bw, bh);
+    }
+  }
+  ctx.restore();
+}
+
+function applyFlashLightEffect(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  params: Record<string, number | string | boolean>
+) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const cx = (Number(params.positionX ?? 50) / 100) * w;
+  const cy = (Number(params.positionY ?? 50) / 100) * h;
+  const radius = Math.min(w, h) * (Number(params.radius ?? 45) / 100);
+  const intensity = Number(params.intensity ?? 60) / 100;
+  const color = String(params.color ?? "#ffffff");
+  const rgb = hexToRgb(color);
+  const gradient = ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+  gradient.addColorStop(0, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${intensity})`);
+  gradient.addColorStop(0.55, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${intensity * 0.45})`);
+  gradient.addColorStop(1, `rgba(${rgb[0]},${rgb[1]},${rgb[2]},0)`);
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, w, h);
+  ctx.restore();
+}
+
+function applyReceiptTicketEffect(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  params: Record<string, number | string | boolean>
+) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const image = ctx.getImageData(0, 0, w, h);
+  const data = image.data;
+  const contrast = 1 + Number(params.contrast ?? 35) / 100;
+  const texture = Number(params.texture ?? 20) / 100;
+  const ink = hexToRgb(String(params.ink ?? "#17130f"));
+  const paper = hexToRgb(String(params.paper ?? "#f3ead7"));
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const index = (y * w + x) * 4;
+      const luma = (data[index] * 0.2126 + data[index + 1] * 0.7152 + data[index + 2] * 0.0722) / 255;
+      const adjusted = Math.max(0, Math.min(1, (luma - 0.5) * contrast + 0.5));
+      const grain = (effectHash(x, y) - 0.5) * texture;
+      const inkAmount = Math.max(0, Math.min(1, 1 - adjusted + grain));
+      data[index] = paper[0] * (1 - inkAmount) + ink[0] * inkAmount;
+      data[index + 1] = paper[1] * (1 - inkAmount) + ink[1] * inkAmount;
+      data[index + 2] = paper[2] * (1 - inkAmount) + ink[2] * inkAmount;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  ctx.save();
+  ctx.fillStyle = "rgba(0,0,0,0.12)";
+  for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+  ctx.restore();
+}
+
+function applyCrtEffect(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  params: Record<string, number | string | boolean>
+) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const snap = createEffectSnapshot(canvas);
+  const curvature = Number(params.curvature ?? 25) / 100;
+  const scanlines = Number(params.scanlines ?? 45) / 100;
+  const glow = Number(params.glow ?? 35) / 100;
+  const tint = String(params.tint ?? "#ff67d4");
+  ctx.save();
+  ctx.translate(w / 2, h / 2);
+  ctx.scale(1 + curvature * 0.035, 1 + curvature * 0.035);
+  ctx.translate(-w / 2, -h / 2);
+  ctx.filter = `contrast(${1.1 + curvature * 0.35}) saturate(${1.15 + glow * 0.45})`;
+  ctx.drawImage(snap, 0, 0);
+  ctx.filter = "none";
+  ctx.globalCompositeOperation = "screen";
+  ctx.globalAlpha = glow * 0.18;
+  ctx.fillStyle = tint;
+  ctx.fillRect(0, 0, w, h);
+  ctx.globalCompositeOperation = "multiply";
+  ctx.globalAlpha = scanlines * 0.32;
+  ctx.fillStyle = "#000000";
+  const spacing = Math.max(2, Math.round(6 - scanlines * 3));
+  for (let y = 0; y < h; y += spacing) ctx.fillRect(0, y, w, 1);
+  ctx.restore();
+}
+
+function applyOneBitDitherEffect(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  params: Record<string, number | string | boolean>
+) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const image = ctx.getImageData(0, 0, w, h);
+  const data = image.data;
+  const threshold = Number(params.threshold ?? 128);
+  const contrast = 1 + Number(params.contrast ?? 35) / 100;
+  const invert = Boolean(params.invert);
+  const bayer = [
+    [0, 8, 2, 10],
+    [12, 4, 14, 6],
+    [3, 11, 1, 9],
+    [15, 7, 13, 5],
+  ];
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const index = (y * w + x) * 4;
+      const luma = (data[index] * 0.2126 + data[index + 1] * 0.7152 + data[index + 2] * 0.0722);
+      const adjusted = Math.max(0, Math.min(255, (luma - 127.5) * contrast + 127.5));
+      const dither = (bayer[y % 4][x % 4] / 15 - 0.5) * 72;
+      let value = adjusted + dither >= threshold ? 255 : 0;
+      if (invert) value = 255 - value;
+      data[index] = value;
+      data[index + 1] = value;
+      data[index + 2] = value;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
+function applyPinkPhosphorEffect(
+  ctx: CanvasRenderingContext2D,
+  canvas: HTMLCanvasElement,
+  params: Record<string, number | string | boolean>
+) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const image = ctx.getImageData(0, 0, w, h);
+  const data = image.data;
+  const tint = hexToRgb(String(params.tint ?? "#ff2e93"));
+  const contrast = 1 + Number(params.contrast ?? 30) / 100;
+  const glow = Number(params.glow ?? 45) / 100;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const index = (y * w + x) * 4;
+      const luma = (data[index] * 0.2126 + data[index + 1] * 0.7152 + data[index + 2] * 0.0722) / 255;
+      const adjusted = Math.max(0, Math.min(1, (luma - 0.5) * contrast + 0.5));
+      data[index] = clampByte(tint[0] * adjusted + 255 * glow * adjusted * adjusted);
+      data[index + 1] = clampByte(tint[1] * adjusted * 0.45);
+      data[index + 2] = clampByte(tint[2] * adjusted + 70 * glow * adjusted);
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  ctx.save();
+  ctx.globalCompositeOperation = "multiply";
+  ctx.globalAlpha = Number(params.scanlines ?? 35) / 100 * 0.45;
+  ctx.fillStyle = "#000000";
+  for (let y = 0; y < h; y += 4) ctx.fillRect(0, y, w, 1);
+  ctx.restore();
+}
+
 export function applySingleFlowEffect(
   canvas: HTMLCanvasElement,
   effect: FlowEffectNodeData,
@@ -1907,6 +2305,43 @@ export function applySingleFlowEffect(
   if (!ctx) return;
   const w = canvas.width;
   const h = canvas.height;
+
+  if (effect.effectId === "faceMapping") {
+    applyFaceMappingEffect(ctx, canvas, effect.params);
+    return;
+  }
+  if (effect.effectId === "splitRender") {
+    applySplitRenderEffect(ctx, canvas, effect.params);
+    return;
+  }
+  if (effect.effectId === "segmentedBlur") {
+    applySegmentedBlurEffect(ctx, canvas, effect.params);
+    return;
+  }
+  if (effect.effectId === "datamosh") {
+    applyDatamoshEffect(ctx, canvas, effect.params, timeMs);
+    return;
+  }
+  if (effect.effectId === "flashLight") {
+    applyFlashLightEffect(ctx, canvas, effect.params);
+    return;
+  }
+  if (effect.effectId === "receiptTicket") {
+    applyReceiptTicketEffect(ctx, canvas, effect.params);
+    return;
+  }
+  if (effect.effectId === "crt") {
+    applyCrtEffect(ctx, canvas, effect.params);
+    return;
+  }
+  if (effect.effectId === "oneBitDither") {
+    applyOneBitDitherEffect(ctx, canvas, effect.params);
+    return;
+  }
+  if (effect.effectId === "pinkPhosphor") {
+    applyPinkPhosphorEffect(ctx, canvas, effect.params);
+    return;
+  }
 
   if (effect.category === "Colour") {
     const snap = document.createElement("canvas");
@@ -1965,13 +2400,15 @@ export function applySingleFlowEffect(
     if (effect.effectId === "Zoom") {
       const steps = 5;
       const maxScale = 1 + (rawAmt / 100) * 0.24;
+      const focusX = Math.max(0, Math.min(100, Number(effect.params.focusX ?? 50))) / 100;
+      const focusY = Math.max(0, Math.min(100, Number(effect.params.focusY ?? 50))) / 100;
       ctx.save();
       ctx.globalAlpha = 0.3;
       for (let i = 1; i <= steps; i++) {
         const sc = 1 + ((maxScale - 1) * i) / steps;
         const dw = w * sc;
         const dh = h * sc;
-        ctx.drawImage(snap, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        ctx.drawImage(snap, focusX * (w - dw), focusY * (h - dh), dw, dh);
       }
       ctx.restore();
       return;
@@ -1982,8 +2419,10 @@ export function applySingleFlowEffect(
       ctx.filter = `blur(${(amt * 1.1).toFixed(1)}px)`;
       ctx.drawImage(snap, 0, 0);
       ctx.filter = "none";
+      const centerX = (Math.max(0, Math.min(100, Number(effect.params.centerX ?? 50))) / 100) * w;
+      const centerY = (Math.max(0, Math.min(100, Number(effect.params.centerY ?? 50))) / 100) * h;
       ctx.beginPath();
-      ctx.arc(w / 2, h / 2, Math.min(w, h) * 0.28, 0, Math.PI * 2);
+      ctx.arc(centerX, centerY, Math.min(w, h) * 0.28, 0, Math.PI * 2);
       ctx.clip();
       ctx.drawImage(snap, 0, 0);
       ctx.restore();
@@ -2009,8 +2448,9 @@ export function applySingleFlowEffect(
       ctx.filter = `blur(${(amt * 1.15).toFixed(1)}px)`;
       ctx.drawImage(snap, 0, 0);
       ctx.filter = "none";
+      const focus = Math.max(0, Math.min(100, Number(effect.params.focus ?? 48))) / 100;
       ctx.beginPath();
-      ctx.rect(0, h * 0.48, w, h * 0.52);
+      ctx.rect(0, h * focus, w, h * (1 - focus));
       ctx.clip();
       ctx.drawImage(snap, 0, 0);
       ctx.restore();
@@ -2025,7 +2465,10 @@ export function applySingleFlowEffect(
     ctx.drawImage(snap, 0, 0);
     if (effect.effectId === "Tilt-Shift") {
       ctx.filter = "none";
-      ctx.drawImage(snap, 0, h * 0.34, w, h * 0.32, 0, h * 0.34, w, h * 0.32);
+      const focus = Math.max(0, Math.min(100, Number(effect.params.focus ?? 50))) / 100;
+      const sharpHeight = h * 0.32;
+      const sharpY = Math.max(0, Math.min(h - sharpHeight, focus * h - sharpHeight / 2));
+      ctx.drawImage(snap, 0, sharpY, w, sharpHeight, 0, sharpY, w, sharpHeight);
     }
     ctx.restore();
     return;

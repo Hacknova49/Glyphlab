@@ -427,6 +427,88 @@ export function PostFXPopover({
             <SliderField label="Animation Speed" value={params.objectTrack.animationSpeed} min={0} max={3} step={0.1} onChange={(animationSpeed) => onUpdate("objectTrack", { animationSpeed })} />
           </>
         )}
+        {effectId === "faceMapping" && (
+          <>
+            <XYPadField
+              label="Mapping Center"
+              x={params.faceMapping.positionX}
+              y={params.faceMapping.positionY}
+              previewDataUrl={previewDataUrl}
+              onChange={(positionX, positionY) => onUpdate("faceMapping", { positionX, positionY })}
+            />
+            <SliderField label="Radius" value={params.faceMapping.radius} min={5} max={100} suffix="%" onChange={(radius) => onUpdate("faceMapping", { radius })} />
+            <SliderField label="Amount" value={params.faceMapping.amount} min={0} max={100} onChange={(amount) => onUpdate("faceMapping", { amount })} />
+            <SliderField label="Guide Mesh" value={params.faceMapping.mesh} min={0} max={100} onChange={(mesh) => onUpdate("faceMapping", { mesh })} />
+          </>
+        )}
+        {effectId === "splitRender" && (
+          <>
+            <SliderField label="Segments" value={params.splitRender.segments} min={2} max={24} onChange={(segments) => onUpdate("splitRender", { segments })} />
+            <SliderField label="Offset" value={params.splitRender.offset} min={0} max={100} onChange={(offset) => onUpdate("splitRender", { offset })} />
+            <SliderField label="Jitter" value={params.splitRender.jitter} min={0} max={100} onChange={(jitter) => onUpdate("splitRender", { jitter })} />
+            <SelectField label="Direction" value={params.splitRender.direction} options={["Horizontal", "Vertical"]} onChange={(direction) => onUpdate("splitRender", { direction: direction as PostFXParams["splitRender"]["direction"] })} />
+          </>
+        )}
+        {effectId === "segmentedBlur" && (
+          <>
+            <SliderField label="Segments" value={params.segmentedBlur.segments} min={2} max={24} onChange={(segments) => onUpdate("segmentedBlur", { segments })} />
+            <SliderField label="Amount" value={params.segmentedBlur.amount} min={0} max={100} onChange={(amount) => onUpdate("segmentedBlur", { amount })} />
+            <SliderField label="Focus" value={params.segmentedBlur.focus} min={0} max={100} suffix="%" onChange={(focus) => onUpdate("segmentedBlur", { focus })} />
+            <SelectField label="Direction" value={params.segmentedBlur.direction} options={["Horizontal", "Vertical"]} onChange={(direction) => onUpdate("segmentedBlur", { direction: direction as PostFXParams["segmentedBlur"]["direction"] })} />
+          </>
+        )}
+        {effectId === "datamosh" && (
+          <>
+            <SliderField label="Block Size" value={params.datamosh.blockSize} min={4} max={96} onChange={(blockSize) => onUpdate("datamosh", { blockSize })} />
+            <SliderField label="Amount" value={params.datamosh.amount} min={0} max={100} onChange={(amount) => onUpdate("datamosh", { amount })} />
+            <SliderField label="Drift" value={params.datamosh.drift} min={0} max={100} onChange={(drift) => onUpdate("datamosh", { drift })} />
+          </>
+        )}
+        {effectId === "flashLight" && (
+          <>
+            <XYPadField
+              label="Light Position"
+              x={params.flashLight.positionX}
+              y={params.flashLight.positionY}
+              previewDataUrl={previewDataUrl}
+              onChange={(positionX, positionY) => onUpdate("flashLight", { positionX, positionY })}
+            />
+            <SliderField label="Radius" value={params.flashLight.radius} min={5} max={100} suffix="%" onChange={(radius) => onUpdate("flashLight", { radius })} />
+            <SliderField label="Intensity" value={params.flashLight.intensity} min={0} max={100} onChange={(intensity) => onUpdate("flashLight", { intensity })} />
+            <ColorPickerField label="Light Colour" value={params.flashLight.color} onChange={(color) => onUpdate("flashLight", { color })} />
+          </>
+        )}
+        {effectId === "receiptTicket" && (
+          <>
+            <SliderField label="Contrast" value={params.receiptTicket.contrast} min={0} max={100} onChange={(contrast) => onUpdate("receiptTicket", { contrast })} />
+            <SliderField label="Paper Texture" value={params.receiptTicket.texture} min={0} max={100} onChange={(texture) => onUpdate("receiptTicket", { texture })} />
+            <ColorPickerField label="Ink" value={params.receiptTicket.ink} onChange={(ink) => onUpdate("receiptTicket", { ink })} />
+            <ColorPickerField label="Paper" value={params.receiptTicket.paper} onChange={(paper) => onUpdate("receiptTicket", { paper })} />
+          </>
+        )}
+        {effectId === "crt" && (
+          <>
+            <SliderField label="Curvature" value={params.crt.curvature} min={0} max={100} onChange={(curvature) => onUpdate("crt", { curvature })} />
+            <SliderField label="Scanlines" value={params.crt.scanlines} min={0} max={100} onChange={(scanlines) => onUpdate("crt", { scanlines })} />
+            <SliderField label="Glow" value={params.crt.glow} min={0} max={100} onChange={(glow) => onUpdate("crt", { glow })} />
+            <ColorPickerField label="Tint" value={params.crt.tint} onChange={(tint) => onUpdate("crt", { tint })} />
+          </>
+        )}
+        {effectId === "oneBitDither" && (
+          <>
+            <SliderField label="Threshold" value={params.oneBitDither.threshold} min={0} max={255} onChange={(threshold) => onUpdate("oneBitDither", { threshold })} />
+            <SliderField label="Contrast" value={params.oneBitDither.contrast} min={0} max={100} onChange={(contrast) => onUpdate("oneBitDither", { contrast })} />
+            <ToggleField label="Invert" checked={params.oneBitDither.invert} onChange={(invert) => onUpdate("oneBitDither", { invert })} />
+          </>
+        )}
+        {effectId === "pinkPhosphor" && (
+          <>
+            <SliderField label="Glow" value={params.pinkPhosphor.glow} min={0} max={100} onChange={(glow) => onUpdate("pinkPhosphor", { glow })} />
+            <SliderField label="Scanlines" value={params.pinkPhosphor.scanlines} min={0} max={100} onChange={(scanlines) => onUpdate("pinkPhosphor", { scanlines })} />
+            <SliderField label="Contrast" value={params.pinkPhosphor.contrast} min={0} max={100} onChange={(contrast) => onUpdate("pinkPhosphor", { contrast })} />
+            <ColorPickerField label="Tint" value={params.pinkPhosphor.tint} onChange={(tint) => onUpdate("pinkPhosphor", { tint })} />
+          </>
+        )}
       </div>
     </div>
   );
