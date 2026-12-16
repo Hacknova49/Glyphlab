@@ -754,6 +754,17 @@ function renderDitherEngine(
   ctx.restore();
 }
 
+/** Repeatable noise, so preview, export and re-renders match. */
+function seededRandom(seed: number) {
+  let t = seed >>> 0;
+  return () => {
+    t = (t + 0x6d2b79f5) >>> 0;
+    let v = Math.imul(t ^ (t >>> 15), 1 | t);
+    v ^= v + Math.imul(v ^ (v >>> 7), 61 | v);
+    return ((v ^ (v >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 export function applyPostFXChain(
   ctx: CanvasRenderingContext2D,
   canvas: HTMLCanvasElement,
@@ -761,6 +772,7 @@ export function applyPostFXChain(
   timeMs: number,
   onlyIds?: PostFXId[]
 ) {
+  const random = seededRandom(Math.floor(timeMs / (1000 / 24)) + 1);
   const w = canvas.width;
   const h = canvas.height;
 
@@ -1014,10 +1026,10 @@ export function applyPostFXChain(
         r = g = b = v;
       }
       if (grainAmt > 0) {
-        const mono = (Math.random() - 0.5) * grainAmt;
-        const cr = colorNoise > 0 ? (Math.random() - 0.5) * grainAmt * colorNoise : 0;
-        const cg = colorNoise > 0 ? (Math.random() - 0.5) * grainAmt * colorNoise : 0;
-        const cb = colorNoise > 0 ? (Math.random() - 0.5) * grainAmt * colorNoise : 0;
+        const mono = (random() - 0.5) * grainAmt;
+        const cr = colorNoise > 0 ? (random() - 0.5) * grainAmt * colorNoise : 0;
+        const cg = colorNoise > 0 ? (random() - 0.5) * grainAmt * colorNoise : 0;
+        const cb = colorNoise > 0 ? (random() - 0.5) * grainAmt * colorNoise : 0;
         r = clampByte(r + mono + cr);
         g = clampByte(g + mono + cg);
         b = clampByte(b + mono + cb);
@@ -1030,8 +1042,8 @@ export function applyPostFXChain(
     if (isOn("filmDust")) {
       const specks = Math.round(p.filmDust.density * 8);
       for (let s = 0; s < specks; s++) {
-        const x = Math.floor(Math.random() * w);
-        const y = Math.floor(Math.random() * h);
+        const x = Math.floor(random() * w);
+        const y = Math.floor(random() * h);
         const o = (y * w + x) * 4;
         d[o] = d[o + 1] = d[o + 2] = 240;
       }
@@ -2294,6 +2306,54 @@ function applyPinkPhosphorEffect(
   ctx.restore();
 }
 
+function applyAdjustment(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  effect: FlowEffectNodeData
+) {
+  const param = (key: string) => Number(effect.params[key] ?? 0);
+  const image = ctx.getImageData(0, 0, w, h);
+  const d = image.data;
+
+  if (effect.effectId === "exposure") {
+    // Gain is applied in linear light, like a camera stop.
+    const gain = 2 ** param("stops");
+    const lut = new Uint8ClampedArray(256);
+    for (let v = 0; v < 256; v++) lut[v] = 255 * Math.min(1, (v / 255) ** 2.2 * gain) ** (1 / 2.2);
+    for (let i = 0; i < d.length; i += 4) {
+      d[i] = lut[d[i]];
+      d[i + 1] = lut[d[i + 1]];
+      d[i + 2] = lut[d[i + 2]];
+    }
+  } else if (effect.effectId === "tone") {
+    const shadows = param("shadows") * 0.6;
+    const highlights = param("highlights") * 0.6;
+    const warmth = param("temperature") * 0.4;
+    for (let i = 0; i < d.length; i += 4) {
+      const luma = (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      const lift = shadows * (1 - luma) ** 2 + highlights * luma ** 2;
+      d[i] += lift + warmth;
+      d[i + 1] += lift;
+      d[i + 2] += lift - warmth;
+    }
+  } else {
+    // Clarity: boost or soften the difference from a blurred copy.
+    const soft = document.createElement("canvas");
+    soft.width = w;
+    soft.height = h;
+    const softCtx = soft.getContext("2d", { willReadFrequently: true })!;
+    softCtx.filter = `blur(${Math.max(1, Math.round(Math.min(w, h) / 150))}px)`;
+    softCtx.drawImage(ctx.canvas, 0, 0);
+    const b = softCtx.getImageData(0, 0, w, h).data;
+    const k = param("clarity") / 100;
+    for (let i = 0; i < d.length; i += 4) {
+      for (let c = 0; c < 3; c++) d[i + c] += (d[i + c] - b[i + c]) * k;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+}
+
 export function applySingleFlowEffect(
   canvas: HTMLCanvasElement,
   effect: FlowEffectNodeData,
@@ -2340,6 +2400,11 @@ export function applySingleFlowEffect(
   }
   if (effect.effectId === "pinkPhosphor") {
     applyPinkPhosphorEffect(ctx, canvas, effect.params);
+    return;
+  }
+
+  if (["exposure", "tone", "clarity"].includes(effect.effectId)) {
+    applyAdjustment(ctx, w, h, effect);
     return;
   }
 

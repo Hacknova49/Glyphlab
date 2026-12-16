@@ -10,6 +10,7 @@ import type {
   FlowNode,
   StudioState,
 } from "../studio/types";
+import { composite, createCanvas, flatten } from "./compositor";
 import { FlowGraphRuntime, getFlowExecutionPlan } from "./engine";
 
 export interface FlowRenderPacket {
@@ -50,13 +51,6 @@ const smoothstep = (edge0: number, edge1: number, x: number): number => {
   const t = clamp01((x - edge0) / span);
   return t * t * (3 - 2 * t);
 };
-
-function createCanvas(w: number, h: number): HTMLCanvasElement {
-  const c = document.createElement("canvas");
-  c.width = Math.max(1, w);
-  c.height = Math.max(1, h);
-  return c;
-}
 
 function hash2D(ix: number, iy: number): number {
   const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
@@ -447,70 +441,16 @@ function compositeMultiSlots(
   return out;
 }
 
-function mixOpToComposite(op: FlowMixOperation): GlobalCompositeOperation {
-  switch (op) {
-    case "add":
-      return "lighter";
-    case "multiply":
-      return "multiply";
-    case "screen":
-      return "screen";
-    case "overlay":
-      return "overlay";
-    case "difference":
-      return "difference";
-    case "darken":
-      return "darken";
-    case "lighten":
-      return "lighten";
-    case "color-dodge":
-      return "color-dodge";
-    default:
-      return "source-over";
-  }
-}
-
 export function compositeWithMask(
   baseCanvas: HTMLCanvasElement,
   topCanvas: HTMLCanvasElement,
   maskField: Float32Array | undefined,
   mixRatio: number,
-  op: FlowMixOperation,
+  op: FlowMixOperation | GlobalCompositeOperation,
   w: number,
   h: number
 ): HTMLCanvasElement {
-  const blended = createCanvas(w, h);
-  const bCtx = blended.getContext("2d", { willReadFrequently: true });
-  if (!bCtx) return topCanvas;
-
-  bCtx.drawImage(baseCanvas, 0, 0, w, h);
-  bCtx.globalCompositeOperation = mixOpToComposite(op);
-  bCtx.drawImage(topCanvas, 0, 0, w, h);
-  bCtx.globalCompositeOperation = "source-over";
-
-  const strength = clamp01(mixRatio);
-  if (!maskField && strength >= 0.999) {
-    return blended;
-  }
-
-  const baseCtx = baseCanvas.getContext("2d", { willReadFrequently: true });
-  if (!baseCtx) return blended;
-
-  const baseData = baseCtx.getImageData(0, 0, w, h).data;
-  const topImg = bCtx.getImageData(0, 0, w, h);
-  const topData = topImg.data;
-  const len = w * h;
-
-  for (let i = 0, p = 0; i < len; i++, p += 4) {
-    const m = maskField ? clamp01(maskField[i]) * strength : strength;
-    const inv = 1 - m;
-    topData[p] = Math.round(baseData[p] * inv + topData[p] * m);
-    topData[p + 1] = Math.round(baseData[p + 1] * inv + topData[p + 1] * m);
-    topData[p + 2] = Math.round(baseData[p + 2] * inv + topData[p + 2] * m);
-    topData[p + 3] = Math.round(baseData[p + 3] * inv + topData[p + 3] * m);
-  }
-  bCtx.putImageData(topImg, 0, 0);
-  return blended;
+  return composite(baseCanvas, topCanvas, { mode: op, opacity: mixRatio, mask: maskField }, w, h);
 }
 
 function resolveMaskFromInput(
@@ -545,15 +485,25 @@ export function evaluateFlowGraphV2(
       const maskInput = inputsByPort["mask"]?.[0]?.value;
       const sourceOverride = inputsByPort["source"]?.[0]?.value;
 
-      const baseCanvas = firstImage?.canvas ?? createCanvas(outW, outH);
+      // Rule 1: all wires on "image" are flattened before the node runs.
+      const baseCanvas = imageInputs.length
+        ? flatten(imageInputs.map((input) => input.value.canvas), node.mergeBlend, outW, outH)
+        : createCanvas(outW, outH);
       const originalSource = sourceOverride?.canvas ?? firstImage?.originalSource ?? null;
       const maskField = resolveMaskFromInput(maskInput, outW, outH);
 
-      if (node.muted) {
+      // Rule 2: muted or disabled nodes pass their primary input through untouched.
+      const disabled =
+        (node.kind === "style" && node.styleEnabled === false) ||
+        (node.kind === "effect" && !node.effect?.enabled);
+      if (node.muted || disabled) {
+        const primary =
+          firstImage ??
+          (inputsByPort["A"] ?? inputsByPort["slot1"])?.[0]?.value;
         const passthrough: FlowRenderPacket = {
-          canvas: baseCanvas,
-          originalSource,
-          maskField: firstImage?.maskField ?? maskField,
+          canvas: imageInputs.length ? baseCanvas : primary?.canvas ?? baseCanvas,
+          originalSource: originalSource ?? primary?.originalSource ?? null,
+          maskField: primary?.maskField,
           width: outW,
           height: outH,
         };
@@ -679,7 +629,7 @@ export function evaluateFlowGraphV2(
         return { image: packet };
       }
 
-      if (node.kind === "style" && node.styleEnabled !== false) {
+      if (node.kind === "style") {
         const layerMode = node.styleLayerMode ?? "replace";
         const st: StudioState = {
           ...applyStyleDefaults(DEFAULT_STUDIO_STATE, node.styleId ?? "characters"),
@@ -706,7 +656,7 @@ export function evaluateFlowGraphV2(
             styleLayer,
             maskField,
             mixStrength,
-            (node.mixBlend as FlowMixOperation) ?? "mix",
+            node.mixBlend ?? "source-over",
             outW,
             outH
           );
@@ -718,7 +668,7 @@ export function evaluateFlowGraphV2(
         };
       }
 
-      if (node.kind === "effect" && node.effect && node.effect.enabled) {
+      if (node.kind === "effect" && node.effect) {
         const fxCanvas = createCanvas(outW, outH);
         const fxCtx = fxCanvas.getContext("2d", { willReadFrequently: true });
         if (fxCtx) {
@@ -733,7 +683,7 @@ export function evaluateFlowGraphV2(
                 fxCanvas,
                 maskField,
                 mixStrength,
-                (node.mixBlend as FlowMixOperation) ?? "mix",
+                node.mixBlend ?? "source-over",
                 outW,
                 outH
               )
@@ -743,23 +693,7 @@ export function evaluateFlowGraphV2(
         };
       }
 
-      // Output or fallback multi-branch merge
-      if (imageInputs.length > 1) {
-        const merged = createCanvas(outW, outH);
-        const mCtx = merged.getContext("2d");
-        if (mCtx) {
-          imageInputs.forEach((inp, idx) => {
-            mCtx.globalCompositeOperation = idx > 0 ? node.mergeBlend ?? "source-over" : "source-over";
-            mCtx.drawImage(inp.value.canvas, 0, 0, outW, outH);
-          });
-          mCtx.globalCompositeOperation = "source-over";
-        }
-        const outCanvas = maskField
-          ? compositeWithMask(createCanvas(outW, outH), merged, maskField, 1, "mix", outW, outH)
-          : merged;
-        return { image: { canvas: outCanvas, originalSource, width: outW, height: outH } };
-      }
-
+      // Output: inputs are already flattened; only its mask remains.
       const finalCanvas = maskField
         ? compositeWithMask(createCanvas(outW, outH), baseCanvas, maskField, 1, "mix", outW, outH)
         : baseCanvas;

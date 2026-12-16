@@ -145,6 +145,11 @@ const FLOW_EFFECT_RANGES: Record<
   blockSize: { min: 1, max: 128, suffix: " px" },
   sliceSize: { min: 1, max: 100, suffix: " px" },
   lift: { min: -40, max: 40 },
+  stops: { min: -3, max: 3, step: 0.1, suffix: " EV" },
+  shadows: { min: -100, max: 100 },
+  highlights: { min: -100, max: 100 },
+  temperature: { min: -100, max: 100 },
+  clarity: { min: -100, max: 100 },
   vibrance: { min: -100, max: 100 },
   hue: { min: -180, max: 180, suffix: "°" },
   angle: { min: -180, max: 180, suffix: "°" },
@@ -820,8 +825,10 @@ export function Flow({
                 aspectHeight = sourceHeight;
               }
             }
-            const w = n.kind === "output" ? 320 : 240;
-            const h = Math.max(1, Math.round(w * (aspectHeight / Math.max(1, aspectWidth))));
+            const w = n.kind === "output" ? outW : 240;
+            const h = n.kind === "output"
+              ? outH
+              : Math.max(1, Math.round(w * (aspectHeight / Math.max(1, aspectWidth))));
             const chainHash = getFlowChainHash(runtimeRef.current!, n.id, sourceVersion, graph);
             const cacheKey = `${chainHash}:${w}x${h}`;
             let rendered = previewCacheRef.current.get(cacheKey);
@@ -2201,7 +2208,7 @@ export function Flow({
                         return (
                           <div className="fl-options-body nodrag">
                             <div className="fl-inline-tabs">
-                              {(["Characters", "Depth", "Intensity", "Animation"] as const).map((t) => (
+                              {(["Backdrop", "Characters", "Depth", "Intensity", "Animation"] as const).map((t) => (
                                 <button
                                   key={t}
                                   type="button"
@@ -2218,6 +2225,35 @@ export function Flow({
                               ))}
                             </div>
 
+                            {tab === "Backdrop" && (
+                              <div className="fl-tab-controls">
+                                <div className="gl-section-title">/ BACKDROP</div>
+                                <SelectField
+                                  label="Mode"
+                                  value={cfg.backdropMode}
+                                  options={["Blurred Image", "Solid Black", "Original Image", "None (Transparent)"]}
+                                  onChange={(backdropMode) =>
+                                    patchStyle({ backdropMode: backdropMode as StudioState["backdropMode"] })
+                                  }
+                                />
+                                <SliderField
+                                  label="Softness"
+                                  value={cfg.backdropSoftness}
+                                  min={0}
+                                  max={60}
+                                  suffix="px"
+                                  onChange={(backdropSoftness) => patchStyle({ backdropSoftness })}
+                                />
+                                <SliderField
+                                  label="Opacity"
+                                  value={cfg.backdropOpacity}
+                                  min={0}
+                                  max={100}
+                                  suffix="%"
+                                  onChange={(backdropOpacity) => patchStyle({ backdropOpacity })}
+                                />
+                              </div>
+                            )}
                             {tab === "Characters" && nodeEngine === "retroman" && (
                               <div className="fl-tab-controls">
                                 <div className="gl-section-title">/ RETROMAN</div>

@@ -35,15 +35,17 @@ Every node exposes color-coded input and output sockets:
 
 ## 2. Execution & Stacking Rules
 
-### Evaluation Order
-1. The engine collects all ancestor nodes of the target `Output` node and sorts them topologically.
-2. When multiple branches enter the same multi-input port (such as `Output.IMAGE`), they are drawn **top-to-bottom by the source node's `Y` coordinate**:
-   * **Highest node on canvas (`smallest Y`)** = drawn **first** (bottom layer).
-   * **Lowest node on canvas (`largest Y`)** = drawn **last** (top layer).
+### The stacking contract
+Every node follows these, in this order:
 
-### Parallel vs. Serial Stacking (Important!)
-* **Parallel into `Output.IMAGE`:** Each branch is composited using `Output`'s `Layers` blend mode (default `normal` / `source-over`). If a lower branch is **full-frame opaque** (e.g., a `Style` in `replace` mode or an `Effect` wired directly from `Source`), it will **cover** branches above it unless `Layers` is set to a blend mode like `screen`, `add`, `multiply`, or `overlay`.
-* **Serial Chaining (`Node A → Node B`):** `Node A`'s output becomes `Node B`'s incoming `IMAGE` (`baseCanvas`). The clean original `Source` image (`originalSource`) is **automatically carried forward** through the chain so downstream `Style` nodes can still sample the clean photo even after multiple stylizations.
+1. **Gather.** All wires on an `image` port are flattened first, highest node (smallest `Y`) at the bottom, using the node's `mergeBlend` (default `normal`).
+2. **Bypass.** A muted or disabled node passes its primary input (`Image`, `A` or `Slot 1`) through unchanged. Its mask is ignored.
+3. **Produce.** The node makes a layer: a `Style` draws one, an `Effect` transforms a copy of its input.
+4. **Combine.** `result = lerp(base, blend(base, layer), mask × mix)` in premultiplied RGBA. This lives in `src/flow/compositor.ts` and nowhere else.
+
+Consequences: wire order along a chain matters (`Blur → Style` differs from `Style → Blur`); inputs are never modified, so one output can feed many branches; the same graph, time and size give the same film grain.
+
+To stack styles side by side from one clean photo, set the upper ones to `source-sample`. A `replace` style is opaque and hides what is below it under `normal` blend.
 
 ### `Style` Node `Stack Mode`
 Every `Style` node has a **Stack Mode** selector:
@@ -55,8 +57,7 @@ Every `Style` node also has a **`LAYER`** output port that emits only the raw re
 
 ### `Mask` Modulation
 When a `mask` (`0..1`) is connected to a `Style`, `Effect`, `Mix`, or `Output` node:
-* Blending is computed per pixel:
-  $$\text{output} = \text{lerp}(\text{base}, \text{blend}(\text{base}, \text{top}), \text{mask} \times \text{mix})$$
+* Blending follows step 4 of the stacking contract.
 * White (`1.0`) = full effect/layer; Black (`0.0`) = keeps incoming `base` untouched.
 
 ### Mute / Bypass (`M`)

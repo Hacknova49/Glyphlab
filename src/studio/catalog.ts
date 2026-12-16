@@ -759,6 +759,9 @@ const FLOW_EFFECT_GROUPS_BASE: FlowEffectGroup[] = [
   {
     group: "Colour",
     items: [
+      { id: "exposure", label: "Exposure", category: "Colour", defaults: { stops: 0.5 } },
+      { id: "tone", label: "Tone", category: "Colour", defaults: { shadows: 20, highlights: -10, temperature: 0 } },
+      { id: "clarity", label: "Clarity / Texture", category: "Colour", defaults: { clarity: 35 } },
       { id: "grayscale", label: "Grayscale", category: "Colour", defaults: { amount: 100 } },
       { id: "saturation", label: "Saturation", category: "Colour", defaults: { saturation: 140, vibrance: 20 } },
       { id: "colorAdjust", label: "Color", category: "Colour", defaults: { hue: 0, tintOpacity: 25, tint: "#38BDF8" } },

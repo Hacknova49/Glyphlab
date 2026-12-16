@@ -553,6 +553,9 @@ export interface FlowEffectNodeData {
     | "grayscale"
     | "saturation"
     | "colorAdjust"
+    | "exposure"
+    | "tone"
+    | "clarity"
     | "faceMapping"
     | "splitRender"
     | "segmentedBlur"
@@ -596,7 +599,7 @@ export interface FlowNode {
   gradientColors?: [string, string];
   // style node
   styleId?: string;
-  styleTab?: "Characters" | "Depth" | "Intensity" | "Animation";
+  styleTab?: "Backdrop" | "Characters" | "Depth" | "Intensity" | "Animation";
   styleEnabled?: boolean;
   styleLayerMode?: FlowStyleLayerMode;
   styleConfig?: Partial<StudioState>;
