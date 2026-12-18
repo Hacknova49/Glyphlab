@@ -1,514 +1,536 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
-import { useNavigate } from "react-router-dom";
-import { DEFAULT_STUDIO_STATE, applyStyleDefaults, encodeShareState } from "../studio/catalog";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { DEFAULT_STUDIO_STATE, applyStyleDefaults } from "../studio/catalog";
+import { drawCoverImage, renderStudioCanvas } from "../studio/renderer";
+import type { StudioState } from "../studio/types";
 
-interface MoodPreset {
+type StudyStyle = "characters" | "braille" | "retro-bayer" | "image-track";
+type StudyMedia = "image" | "video";
+type StudyAspect = "landscape" | "portrait";
+
+interface ImageStudy {
   id: string;
-  name: string;
-  treatment: string;
-  modeTag: string;
-  glyph: string;
-  styleId: string;
-  defaultCell: number;
-  defaultContrast: number;
-  renderKind: "ascii" | "dither" | "pixel" | "mosaic";
-  imageUrl: string;
-  imageAlt: string;
-  categoryId: string;
+  number: string;
+  title: string;
+  label: string;
+  styleId: StudyStyle;
+  media: StudyMedia;
+  aspect: StudyAspect;
+  source: string;
+  alt: string;
+  frameLabel: string;
+  initialSplit: number;
+  reversed: boolean;
+  paragraphs: string[];
 }
 
-const USE_CASE_TABS = [
-  { id: "curious", label: "MADE FOR CURIOUS EYES", moodId: "golden-hour" },
-  { id: "posters", label: "POSTERS", moodId: "golden-hour" },
-  { id: "playlists", label: "PLAYLIST COVERS", moodId: "after-hours" },
-  { id: "profile", label: "PROFILE ART", moodId: "blue-hour" },
-  { id: "fun", label: "JUST FOR FUN", moodId: "pixel-radio" },
-] as const;
+const BASE = import.meta.env.BASE_URL;
 
-const MOOD_PRESETS: MoodPreset[] = [
+const STUDIES: ImageStudy[] = [
   {
-    id: "after-hours",
-    name: "Monochrome Profile",
-    treatment: "ASCII portrait study",
-    modeTag: "ASCII",
-    glyph: "@#%+=:.",
+    id: "study-01",
+    number: "01",
+    title: "Characters",
+    label: "CHARACTER VIDEO",
     styleId: "characters",
-    defaultCell: 10,
-    defaultContrast: 24,
-    renderKind: "ascii",
-    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/cesar-rincon-XHVpWcr5grQ-unsplash_0d59cc39.webp`,
-    imageAlt: "Monochrome portrait transformed into ASCII",
-    categoryId: "playlists",
+    media: "video",
+    aspect: "landscape",
+    source: `${BASE}assets/video/4962914-hd_2048_1080_25fps.mp4`,
+    alt: "Landscape video transformed with a randomized Boom character ramp",
+    frameLabel: "LANDSCAPE FRAME",
+    initialSplit: 52,
+    reversed: false,
+    paragraphs: [
+      "A moving image, re-drawn in a living grid of Boom characters. Randomized glyphs add a second texture while the original image stays visible beneath.",
+    ],
   },
   {
-    id: "golden-hour",
-    name: "Anton Maksimov",
-    treatment: "Pixel portrait study",
-    modeTag: "PIXEL",
-    glyph: "▉ ▉ ▉",
-    styleId: "pixel",
-    defaultCell: 11,
-    defaultContrast: 29,
-    renderKind: "pixel",
-    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/anton-maksimov-5642-su-rr-o3AahhNQ-unsplash.webp`,
-    imageAlt: "Portrait transformed into chunky pixel art",
-    categoryId: "posters",
+    id: "study-02",
+    number: "02",
+    title: "Braille",
+    label: "BRAILLE STILL",
+    styleId: "braille",
+    media: "image",
+    aspect: "portrait",
+    source: `${BASE}assets/aistudio/thumbnails/dario-m6OZfN7USVk-unsplash.jpg`,
+    alt: "Photograph translated into a Braille character grid",
+    frameLabel: "PORTRAIT FRAME",
+    initialSplit: 54,
+    reversed: true,
+    paragraphs: [
+      "Photographic detail becomes clusters of Braille dots. Dense rows pick out brighter areas, while open cells let the darkest details recede.",
+      "Drag the split to compare the original photograph with its Braille rendering.",
+    ],
   },
   {
-    id: "pixel-radio",
-    name: "Abdalrhman Abdelbasst",
-    treatment: "Original editorial portrait",
-    modeTag: "ORIGINAL",
-    glyph: "▉ ▉ ▉",
-    styleId: "pixel",
-    defaultCell: 11,
-    defaultContrast: 28,
-    renderKind: "pixel",
-    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/abdalrhman-abdelbasst-v6ESsh27TNc-unsplash.jpg`,
-    imageAlt: "Editorial portrait shown without a treatment",
-    categoryId: "fun",
+    id: "study-03",
+    number: "03",
+    title: "Retro Bayer",
+    label: "ORDERED DITHER",
+    styleId: "retro-bayer",
+    media: "image",
+    aspect: "landscape",
+    source: `${BASE}assets/aistudio/thumbnails/evija-martina-j7T_8d0EUEM-unsplash.jpg`,
+    alt: "Photograph rendered as an ordered dither",
+    frameLabel: "LANDSCAPE FRAME",
+    initialSplit: 51,
+    reversed: false,
+    paragraphs: [
+      "An ordered Bayer matrix turns subtle shades into a repeatable pattern of light and dark. The regular grain becomes part of the image.",
+    ],
   },
   {
-    id: "blue-hour",
-    name: "Wilmer Martinez",
-    treatment: "Warm dither portrait",
-    modeTag: "DITHER",
-    glyph: "▦ ░ ▒ ▓",
-    styleId: "dither",
-    defaultCell: 2,
-    defaultContrast: 110,
-    renderKind: "dither",
-    imageUrl: `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/wilmer-martinez-Lme2Ye2jVo8-unsplash.webp`,
-    imageAlt: "Portrait transformed into a warm dither print",
-    categoryId: "profile",
+    id: "study-04",
+    number: "04",
+    title: "Image tracking",
+    label: "TRACKING VIDEO",
+    styleId: "image-track",
+    media: "video",
+    aspect: "landscape",
+    source: `${BASE}assets/video/7170781-uhd_4096_2160_25fps.mp4`,
+    alt: "Landscape video with image tracking boxes and motion trails",
+    frameLabel: "LANDSCAPE FRAME",
+    initialSplit: 52,
+    reversed: true,
+    paragraphs: [
+      "The original footage lets your eye find the subject. Tracking makes that instinct visible: boxes mark points of interest, coordinates record positions, and dotted trails show where a point has just been.",
+      "Play the clip to see the annotations shift as the subject moves.",
+    ],
   },
 ];
 
-const ASCII_RAMP = " .,:;irsXA253hMHGS#9B&@";
+function matchCoverCrop(
+  source: HTMLImageElement | HTMLVideoElement,
+  targetAspect: number,
+  baseCrop: StudioState["crop"],
+): StudioState["crop"] {
+  const sourceWidth = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
+  const sourceHeight = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
+  if (!sourceWidth || !sourceHeight) return baseCrop;
 
-function clampByte(n: number): number {
-  return n < 0 ? 0 : n > 255 ? 255 : n;
+  const sourceAspect = sourceWidth / sourceHeight;
+  if (sourceAspect > targetAspect) {
+    const width = targetAspect / sourceAspect;
+    return { ...baseCrop, x: (1 - width) / 2, w: width };
+  }
+
+  const height = sourceAspect / targetAspect;
+  return { ...baseCrop, y: (1 - height) / 2, h: height };
 }
 
-function drawCoverFallback(ctx: CanvasRenderingContext2D, w: number, h: number) {
-  const sky = ctx.createLinearGradient(0, 0, 0, h);
-  sky.addColorStop(0, "#1c232d");
-  sky.addColorStop(0.5, "#6b6156");
-  sky.addColorStop(0.82, "#c98b55");
-  sky.addColorStop(1, "#e6a76c");
-  ctx.fillStyle = sky;
-  ctx.fillRect(0, 0, w, h);
+function StudyPreview({ study }: { study: ImageStudy }) {
+  const [split, setSplit] = useState(study.initialSplit);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [showFrame, setShowFrame] = useState(true);
+  const [playbackError, setPlaybackError] = useState("");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const imageRef = useRef<HTMLImageElement>(null);
+  const hasPresentedVideoFrameRef = useRef(false);
+  const originalRef = useRef<HTMLCanvasElement>(null);
+  const outputRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const draggingRef = useRef(false);
 
-  const sun = ctx.createRadialGradient(w * 0.65, h * 0.64, 6, w * 0.65, h * 0.64, w * 0.24);
-  sun.addColorStop(0, "rgba(255, 243, 214, 0.96)");
-  sun.addColorStop(0.42, "rgba(236, 213, 166, 0.48)");
-  sun.addColorStop(1, "rgba(236, 213, 166, 0)");
-  ctx.fillStyle = sun;
-  ctx.fillRect(0, 0, w, h);
+  const canvasWidth = study.aspect === "portrait" ? 520 : 820;
+  const canvasHeight = study.aspect === "portrait" ? 780 : 460;
+  const styleState = useMemo<StudioState>(
+    () => {
+      const state = applyStyleDefaults(DEFAULT_STUDIO_STATE, study.styleId);
+      if (study.styleId === "characters") {
+        return {
+          ...state,
+          characterSetName: "Boom",
+          customChars: "Boom",
+          backdropMode: "Original Image",
+          randomizeCharacters: true,
+        };
+      }
+      if (study.styleId === "braille") {
+        return {
+          ...state,
+          backdropMode: "None (Transparent)",
+          backdropSoftness: 8,
+          backdropOpacity: 100,
+          fontSize: 4,
+          characterSetName: "Braille",
+          customChars: "⣿⣷⣦⣤⣠⣄⡄⠆ ",
+          characterColorMode: "Original Palette",
+          blendMode: "Normal",
+          charOpacity: 100,
+          invertMapping: false,
+          dotGridOverlay: false,
+          randomizeCharacters: false,
+          coverage: 100,
+          hideShadows: 27,
+          brightness: 0,
+          contrast: 20,
+          blurType: "Off",
+        };
+      }
+      if (study.styleId === "retro-bayer") {
+        return {
+          ...state,
+          backdropMode: "Original Image",
+          backdropSoftness: 8,
+          backdropOpacity: 100,
+          retroAlgorithm: "Bayer 8×8",
+          retroLevel: 7,
+          retroScale: 2,
+          retroColorDark: "#0B0B0F",
+          retroColorLight: "#F2EFE6",
+          coverage: 100,
+          hideShadows: 35,
+          brightness: 0,
+          contrast: 10,
+          blurType: "Off",
+        };
+      }
+      return state;
+    },
+    [study.styleId],
+  );
 
-  ctx.fillStyle = "#0e0c0a";
-  ctx.beginPath();
-  ctx.moveTo(0, h * 0.78);
-  ctx.quadraticCurveTo(w * 0.28, h * 0.62, w * 0.56, h * 0.8);
-  ctx.quadraticCurveTo(w * 0.8, h * 0.9, w, h * 0.76);
-  ctx.lineTo(w, h);
-  ctx.lineTo(0, h);
-  ctx.closePath();
-  ctx.fill();
+  const drawFrames = useCallback((timeMs = 0) => {
+    const video = videoRef.current;
+    const source = study.media === "video"
+      ? video && video.readyState >= 2 && hasPresentedVideoFrameRef.current ? video : null
+      : imageRef.current;
+    if (!source) return;
 
-  ctx.fillRect(w * 0.24, h * 0.44, Math.max(18, w * 0.032), h * 0.26);
+    const originalCanvas = originalRef.current;
+    const outputCanvas = outputRef.current;
+    if (!originalCanvas || !outputCanvas) return;
+
+    const state: StudioState = {
+      ...styleState,
+      crop: matchCoverCrop(source, canvasWidth / canvasHeight, styleState.crop),
+    };
+    originalCanvas.width = canvasWidth;
+    originalCanvas.height = canvasHeight;
+    const originalContext = originalCanvas.getContext("2d");
+    if (!originalContext) return;
+    originalContext.clearRect(0, 0, canvasWidth, canvasHeight);
+    drawCoverImage(originalContext, source, canvasWidth, canvasHeight);
+
+    if (study.styleId === "image-track" && !showFrame) {
+      const outputContext = outputCanvas.getContext("2d");
+      if (!outputContext) return;
+      outputCanvas.width = canvasWidth;
+      outputCanvas.height = canvasHeight;
+      outputContext.clearRect(0, 0, canvasWidth, canvasHeight);
+      drawCoverImage(outputContext, source, canvasWidth, canvasHeight);
+      return;
+    }
+
+    renderStudioCanvas(outputCanvas, source, state, timeMs, null, {
+      width: canvasWidth,
+      height: canvasHeight,
+    });
+  }, [canvasHeight, canvasWidth, showFrame, study.media, study.styleId, styleState]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+
+    let videoFrameId: number | undefined;
+    let animationFrameId = 0;
+    let lastDraw = 0;
+    const stopRendering = () => {
+      if (videoFrameId !== undefined) {
+        video.cancelVideoFrameCallback(videoFrameId);
+        videoFrameId = undefined;
+      }
+      cancelAnimationFrame(animationFrameId);
+    };
+    const renderVideoFrame: VideoFrameRequestCallback = (_now, metadata) => {
+      hasPresentedVideoFrameRef.current = true;
+      drawFrames(metadata.mediaTime * 1000);
+      if (!video.paused && !video.ended) {
+        videoFrameId = video.requestVideoFrameCallback(renderVideoFrame);
+      }
+    };
+    const renderFallbackFrame = (now: number) => {
+      if (now - lastDraw >= 1000 / 30) {
+        hasPresentedVideoFrameRef.current = true;
+        drawFrames(video.currentTime * 1000);
+        lastDraw = now;
+      }
+      if (!video.paused && !video.ended) {
+        animationFrameId = requestAnimationFrame(renderFallbackFrame);
+      }
+    };
+    const startRendering = () => {
+      stopRendering();
+      if (typeof video.requestVideoFrameCallback === "function") {
+        videoFrameId = video.requestVideoFrameCallback(renderVideoFrame);
+      } else {
+        animationFrameId = requestAnimationFrame(renderFallbackFrame);
+      }
+    };
+    const handleFrameChange = () => drawFrames(video.currentTime * 1000);
+    const handleInitialSeek = () => {
+      if (hasPresentedVideoFrameRef.current) return;
+      hasPresentedVideoFrameRef.current = true;
+      handleFrameChange();
+    };
+    const seekToInitialFrame = () => {
+      if (
+        hasPresentedVideoFrameRef.current
+        || video.currentTime !== 0
+        || !Number.isFinite(video.duration)
+        || video.duration <= 0
+      ) return;
+      video.currentTime = Math.min(0.04, video.duration / 2);
+    };
+    const handlePlay = () => startRendering();
+    const handlePause = () => {
+      stopRendering();
+      handleFrameChange();
+    };
+
+    video.addEventListener("loadeddata", handleFrameChange);
+    video.addEventListener("loadedmetadata", seekToInitialFrame);
+    video.addEventListener("play", handlePlay);
+    video.addEventListener("pause", handlePause);
+    video.addEventListener("seeked", handleInitialSeek);
+    if (video.readyState >= 1) seekToInitialFrame();
+    handleFrameChange();
+    if (!video.paused && !video.ended) startRendering();
+
+    return () => {
+      video.removeEventListener("loadeddata", handleFrameChange);
+      video.removeEventListener("loadedmetadata", seekToInitialFrame);
+      video.removeEventListener("play", handlePlay);
+      video.removeEventListener("pause", handlePause);
+      video.removeEventListener("seeked", handleInitialSeek);
+      stopRendering();
+    };
+  }, [drawFrames]);
+
+  const setSplitFromClientX = (clientX: number) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    if (!rect.width) return;
+    setSplit(Math.max(5, Math.min(95, ((clientX - rect.left) / rect.width) * 100)));
+  };
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    draggingRef.current = true;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setSplitFromClientX(event.clientX);
+  };
+
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (draggingRef.current) setSplitFromClientX(event.clientX);
+  };
+
+  const handlePointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    if (!draggingRef.current) return;
+    draggingRef.current = false;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+  };
+
+  const handleCompareKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.stopPropagation();
+    }
+  };
+
+  const togglePlayback = async () => {
+    const video = videoRef.current;
+    if (!video) return;
+    try {
+      if (video.paused) {
+        await video.play();
+      } else {
+        video.pause();
+      }
+      setPlaybackError("");
+    } catch (error) {
+      setPlaybackError(error instanceof Error ? error.message : "Video playback could not start.");
+    }
+  };
+
+  return (
+    <figure className={`study-visual study-visual--${study.aspect}`}>
+      <div
+        ref={stageRef}
+        className="study-frame"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        style={{ touchAction: "pan-y" }}
+      >
+        {study.media === "video" ? (
+          <video
+            ref={videoRef}
+            className="study-source"
+            src={study.source}
+            muted
+            autoPlay
+            loop
+            playsInline
+            preload="metadata"
+            aria-label={study.alt}
+            onPlay={() => setIsPlaying(true)}
+            onPause={() => setIsPlaying(false)}
+            onLoadedData={() => drawFrames((videoRef.current?.currentTime ?? 0) * 1000)}
+          />
+        ) : (
+          <img
+            ref={imageRef}
+            className="study-source"
+            src={study.source}
+            alt={study.alt}
+            loading="lazy"
+            decoding="async"
+            onLoad={() => drawFrames()}
+          />
+        )}
+        <canvas
+          ref={originalRef}
+          className="study-original"
+          width={canvasWidth}
+          height={canvasHeight}
+          style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }}
+          aria-hidden="true"
+        />
+        <canvas
+          ref={outputRef}
+          className="study-output"
+          width={canvasWidth}
+          height={canvasHeight}
+          style={{ clipPath: `inset(0 0 0 ${split}%)` }}
+          aria-hidden="true"
+        />
+        <span className="study-corner study-corner--before">BEFORE</span>
+        <span className="study-corner study-corner--after">AFTER</span>
+        <span className="study-divider" style={{ left: `${split}%` }} aria-hidden="true">
+          <span>‹ ›</span>
+        </span>
+      </div>
+
+      <div className="study-compare">
+        <div className="study-compare-track">
+          <div className="study-compare-stops" aria-hidden="true">
+            {[0, 25, 50, 75, 100].map((position) => (
+              <span key={position} style={{ left: `${position}%` }} />
+            ))}
+          </div>
+          <input
+            className="study-compare-range"
+            type="range"
+            min={5}
+            max={95}
+            step={1}
+            value={split}
+            onKeyDown={handleCompareKeyDown}
+            onChange={(event) => setSplit(Number(event.target.value))}
+            aria-label={`Compare original and ${study.title} treatment`}
+          />
+        </div>
+        <div className="study-compare-note">
+          <span>SELECT A STOP TO COMPARE</span>
+          <span>5 POSITIONS</span>
+        </div>
+      </div>
+
+      <figcaption className="study-figure-caption">
+        <span>FIG. {study.number} / {study.label}</span>
+        {study.styleId === "image-track" ? (
+          <button type="button" className="study-frame-toggle" onClick={() => setShowFrame((shown) => !shown)}>
+            {showFrame ? "HIDE FRAME" : "SHOW FRAME"}
+          </button>
+        ) : (
+          <span>{study.frameLabel}</span>
+        )}
+      </figcaption>
+
+      {study.media === "video" && (
+        <div className="study-video-controls">
+          <button
+            type="button"
+            className="study-play-button"
+            onClick={togglePlayback}
+            aria-label={isPlaying ? "Pause video" : "Play video"}
+          >
+            <span aria-hidden="true">{isPlaying ? "Ⅱ" : "▶"}</span>
+            PLAY / PAUSE
+          </button>
+          {playbackError && <span className="study-playback-error" role="status">{playbackError}</span>}
+        </div>
+      )}
+    </figure>
+  );
+}
+
+function StudyCard({ study, nextStudy }: { study: ImageStudy; nextStudy?: ImageStudy }) {
+  return (
+    <article
+      id={study.id}
+      className={`image-study${study.reversed ? " image-study--reversed" : ""}`}
+      aria-labelledby={`${study.id}-title`}
+    >
+      <div className="image-study-copy">
+        <div className="image-study-index">
+          <span>{study.number} / 04</span>
+          <span>{study.label}</span>
+        </div>
+        <h3 id={`${study.id}-title`}>{study.title}</h3>
+        <div className="image-study-description">
+          {study.paragraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
+        </div>
+        {nextStudy ? (
+          <a className="image-study-next" href={`#${nextStudy.id}`}>
+            NEXT STUDY <span aria-hidden="true">↓</span>
+          </a>
+        ) : (
+          <a className="image-study-next" href="#image-studies-index">
+            BACK TO INDEX <span aria-hidden="true">↑</span>
+          </a>
+        )}
+      </div>
+      <StudyPreview study={study} />
+    </article>
+  );
 }
 
 export default function MoodShowcase() {
-  const navigate = useNavigate();
-  const [activeCategory, setActiveCategory] = useState<string>("curious");
-  const [selectedMoodId, setSelectedMoodId] = useState<string>("after-hours");
-  const [cellSize, setCellSize] = useState<number>(10);
-  const [contrast, setContrast] = useState<number>(20);
-  const [splitPct, setSplitPct] = useState<number>(46);
-  const [imageReadyMap, setImageReadyMap] = useState<Record<string, boolean>>({});
-
-  const stageRef = useRef<HTMLDivElement>(null);
-  const beforeCanvasRef = useRef<HTMLCanvasElement>(null);
-  const afterCanvasRef = useRef<HTMLCanvasElement>(null);
-  const draggingRef = useRef(false);
-  const imagesRef = useRef<Record<string, HTMLImageElement>>({});
-
-  const activeMood = useMemo(
-    () => MOOD_PRESETS.find((m) => m.id === selectedMoodId) ?? MOOD_PRESETS[0],
-    [selectedMoodId],
-  );
-
-  useEffect(() => {
-    MOOD_PRESETS.forEach((mood) => {
-      if (imagesRef.current[mood.id]) return;
-      const img = new Image();
-      img.crossOrigin = "anonymous";
-      img.onload = () => {
-        setImageReadyMap((prev) => (prev[mood.id] ? prev : { ...prev, [mood.id]: true }));
-      };
-      img.src = mood.imageUrl;
-      imagesRef.current[mood.id] = img;
-    });
-  }, []);
-
-  const selectMood = useCallback((mood: MoodPreset, syncCategory = true) => {
-    setSelectedMoodId(mood.id);
-    setCellSize(mood.defaultCell);
-    setContrast(mood.defaultContrast);
-    if (syncCategory) {
-      setActiveCategory(mood.categoryId);
-    }
-  }, []);
-
-  const handleUseCaseSelect = (tabId: string, moodId: string) => {
-    setActiveCategory(tabId);
-    const mood = MOOD_PRESETS.find((m) => m.id === moodId);
-    if (mood) {
-      selectMood(mood, false);
-    }
-  };
-
-  const renderShowcase = useCallback(() => {
-    const beforeCanvas = beforeCanvasRef.current;
-    const afterCanvas = afterCanvasRef.current;
-    if (!beforeCanvas || !afterCanvas) return;
-
-    const width = 820;
-    const height = 520;
-    if (beforeCanvas.width !== width) beforeCanvas.width = width;
-    if (beforeCanvas.height !== height) beforeCanvas.height = height;
-    if (afterCanvas.width !== width) afterCanvas.width = width;
-    if (afterCanvas.height !== height) afterCanvas.height = height;
-
-    const bCtx = beforeCanvas.getContext("2d", { willReadFrequently: true });
-    const aCtx = afterCanvas.getContext("2d");
-    if (!bCtx || !aCtx) return;
-
-    const loadedImg = imagesRef.current[activeMood.id];
-    if (loadedImg && loadedImg.complete && loadedImg.naturalWidth > 0) {
-      const scale = Math.max(width / loadedImg.naturalWidth, height / loadedImg.naturalHeight);
-      const dw = loadedImg.naturalWidth * scale;
-      const dh = loadedImg.naturalHeight * scale;
-      const dx = (width - dw) / 2;
-      const dy = (height - dh) / 2;
-      bCtx.clearRect(0, 0, width, height);
-      bCtx.drawImage(loadedImg, dx, dy, dw, dh);
-    } else {
-      drawCoverFallback(bCtx, width, height);
-    }
-
-    const src = bCtx.getImageData(0, 0, width, height).data;
-    const step = Math.max(4, Math.min(24, Math.round(cellSize)));
-    const factor = (259 * (contrast + 255)) / (255 * (259 - contrast));
-
-    aCtx.fillStyle = "#0b0a09";
-    aCtx.fillRect(0, 0, width, height);
-
-    if (activeMood.renderKind === "dither") {
-      // Warm editorial halftone screen over warm tonal field
-      aCtx.fillStyle = "#14110e";
-      aCtx.fillRect(0, 0, width, height);
-      const gap = Math.max(5, Math.round(step * 1.15));
-      for (let y = Math.floor(gap / 2); y < height; y += gap) {
-        for (let x = Math.floor(gap / 2); x < width; x += gap) {
-          const i = (y * width + x) * 4;
-          const r = clampByte(factor * (src[i] - 128) + 128);
-          const g = clampByte(factor * (src[i + 1] - 128) + 128);
-          const b = clampByte(factor * (src[i + 2] - 128) + 128);
-          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          const radius = Math.max(0.6, lum * (gap * 0.46));
-          const warmR = Math.round(r * 0.72 + 236 * 0.28);
-          const warmG = Math.round(g * 0.72 + 196 * 0.28);
-          const warmB = Math.round(b * 0.72 + 132 * 0.28);
-          aCtx.fillStyle = `rgb(${warmR}, ${warmG}, ${warmB})`;
-          aCtx.beginPath();
-          aCtx.arc(x, y, radius, 0, Math.PI * 2);
-          aCtx.fill();
-        }
-      }
-    } else if (activeMood.renderKind === "ascii") {
-      const charStep = Math.max(6, Math.round(step * 1.05));
-      aCtx.font = `600 ${Math.max(8, charStep)}px "IBM Plex Mono", ui-monospace, monospace`;
-      aCtx.textAlign = "center";
-      aCtx.textBaseline = "middle";
-      for (let y = Math.floor(charStep / 2); y < height; y += charStep) {
-        for (let x = Math.floor(charStep / 2); x < width; x += charStep) {
-          const i = (y * width + x) * 4;
-          const r = clampByte(factor * (src[i] - 128) + 128);
-          const g = clampByte(factor * (src[i + 1] - 128) + 128);
-          const b = clampByte(factor * (src[i + 2] - 128) + 128);
-          const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-          const glyphIdx = Math.min(ASCII_RAMP.length - 1, Math.max(0, Math.floor(lum * (ASCII_RAMP.length - 1))));
-          const ch = ASCII_RAMP[glyphIdx];
-          if (ch === " ") continue;
-          const mixR = Math.round(r * 0.45 + 242 * 0.55);
-          const mixG = Math.round(g * 0.45 + 218 * 0.55);
-          const mixB = Math.round(b * 0.45 + 168 * 0.55);
-          aCtx.fillStyle = lum > 0.78 ? "#fff3d6" : `rgb(${mixR}, ${mixG}, ${mixB})`;
-          aCtx.fillText(ch, x, y);
-        }
-      }
-    } else if (activeMood.renderKind === "pixel") {
-      const box = Math.max(6, Math.round(step * 1.45));
-      const pad = box >= 10 ? 1 : 0;
-      for (let y = 0; y < height; y += box) {
-        for (let x = 0; x < width; x += box) {
-          const sx = Math.min(width - 1, x + Math.floor(box / 2));
-          const sy = Math.min(height - 1, y + Math.floor(box / 2));
-          const i = (sy * width + sx) * 4;
-          const r = clampByte(factor * (src[i] - 128) + 128);
-          const g = clampByte(factor * (src[i + 1] - 128) + 128);
-          const b = clampByte(factor * (src[i + 2] - 128) + 128);
-          // Subtle quantized step for graphic pixel character
-          const qr = Math.round(r / 24) * 24;
-          const qg = Math.round(g / 24) * 24;
-          const qb = Math.round(b / 24) * 24;
-          aCtx.fillStyle = `rgb(${clampByte(qr)}, ${clampByte(qg)}, ${clampByte(qb)})`;
-          aCtx.fillRect(x, y, box - pad, box - pad);
-        }
-      }
-    } else {
-      // Mosaic faceted diamonds
-      const tile = Math.max(8, Math.round(step * 1.65));
-      const half = tile / 2;
-      for (let y = 0; y < height + tile; y += tile) {
-        const rowShift = (Math.floor(y / tile) % 2) * half;
-        for (let x = -tile; x < width + tile; x += tile) {
-          const cx = Math.min(width - 1, Math.max(0, Math.round(x + rowShift)));
-          const cy = Math.min(height - 1, Math.max(0, Math.round(y)));
-          const i = (cy * width + cx) * 4;
-          const r = clampByte(factor * (src[i] - 128) + 128);
-          const g = clampByte(factor * (src[i + 1] - 128) + 128);
-          const b = clampByte(factor * (src[i + 2] - 128) + 128);
-          aCtx.fillStyle = `rgb(${r}, ${g}, ${b})`;
-          aCtx.beginPath();
-          aCtx.moveTo(x + rowShift, y - half);
-          aCtx.lineTo(x + rowShift + half, y);
-          aCtx.lineTo(x + rowShift, y + half);
-          aCtx.lineTo(x + rowShift - half, y);
-          aCtx.closePath();
-          aCtx.fill();
-          aCtx.strokeStyle = "rgba(11, 10, 9, 0.45)";
-          aCtx.lineWidth = 1;
-          aCtx.stroke();
-        }
-      }
-    }
-  }, [activeMood, cellSize, contrast, imageReadyMap]);
-
-  useEffect(() => {
-    renderShowcase();
-  }, [renderShowcase]);
-
-  const updateSplitFromClientX = useCallback((clientX: number) => {
-    const el = stageRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const next = ((clientX - rect.left) / rect.width) * 100;
-    setSplitPct(Math.max(8, Math.min(92, next)));
-  }, []);
-
-  const handleStagePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    draggingRef.current = true;
-    e.currentTarget.setPointerCapture(e.pointerId);
-    updateSplitFromClientX(e.clientX);
-  };
-
-  const handleStagePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!draggingRef.current) return;
-    updateSplitFromClientX(e.clientX);
-  };
-
-  const handleStagePointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (draggingRef.current) {
-      draggingRef.current = false;
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // pointer already released
-      }
-    }
-  };
-
-  const handleHandleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "ArrowLeft") {
-      e.preventDefault();
-      setSplitPct((v) => Math.max(8, v - 4));
-    } else if (e.key === "ArrowRight") {
-      e.preventDefault();
-      setSplitPct((v) => Math.min(92, v + 4));
-    }
-  };
-
-  const handleOpenInStudio = () => {
-    const baseState = applyStyleDefaults(DEFAULT_STUDIO_STATE, activeMood.styleId);
-    const nextState = {
-      ...baseState,
-      fontSize: cellSize,
-      cellSize,
-      contrast,
-    };
-    const encoded = encodeShareState(nextState);
-    navigate(`/app?r=${encodeURIComponent(encoded)}`);
-  };
-
-  const cellPct = ((cellSize - 4) / (22 - 4)) * 100;
-  const contrastPct = ((contrast - -40) / (80 - -40)) * 100;
-
   return (
-    <>
-      <section className="trust-line" aria-label="Stage use cases">
-        {USE_CASE_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            className={activeCategory === tab.id ? "trust-tab active" : "trust-tab"}
-            onClick={() => handleUseCaseSelect(tab.id, tab.moodId)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </section>
-
-      <section className="showcase-band" aria-labelledby="showcase-heading">
-        <div className="showcase-inner">
-          <div className="showcase-head">
-            <div>
-              <span className="eyebrow">A FEW PLACES TO START</span>
-              <h2 id="showcase-heading">
-                Pick a mood, then make it <em>yours.</em>
-              </h2>
-            </div>
+    <section id="image-studies-index" className="image-studies-gallery" aria-labelledby="image-studies-heading">
+      <div className="image-studies-inner">
+        <header className="image-studies-intro">
+          <div>
+            <span className="image-studies-kicker">FIELD NOTES&nbsp; / &nbsp;IMAGE EFFECTS</span>
+            <h2 id="image-studies-heading">
+              Pick a mood,<br />
+              then make it <em>yours.</em>
+            </h2>
           </div>
-
-          <div className="showcase-grid">
-            {/* Left: Interactive Before / After Live Preview */}
-            <div
-              ref={stageRef}
-              className="showcase-stage"
-              onPointerDown={handleStagePointerDown}
-              onPointerMove={handleStagePointerMove}
-              onPointerUp={handleStagePointerUp}
-              onPointerCancel={handleStagePointerUp}
-            >
-              <canvas
-                ref={afterCanvasRef}
-                className="showcase-canvas showcase-canvas-after"
-                aria-label={`${activeMood.name} treated preview`}
-              />
-              <canvas
-                ref={beforeCanvasRef}
-                className="showcase-canvas showcase-canvas-before"
-                style={{ clipPath: `inset(0 ${100 - splitPct}% 0 0)` }}
-                aria-label={activeMood.imageAlt}
-              />
-
-              <span className="showcase-corner-badge badge-before">BEFORE</span>
-              <span className="showcase-corner-badge badge-after">AFTER</span>
-
-              <div
-                className="showcase-divider"
-                style={{ left: `${splitPct}%` }}
-                role="slider"
-                tabIndex={0}
-                aria-label="Drag to compare original and styled preview"
-                aria-valuemin={8}
-                aria-valuemax={92}
-                aria-valuenow={Math.round(splitPct)}
-                onKeyDown={handleHandleKeyDown}
-              >
-                <span className="showcase-handle" aria-hidden="true">
-                  ‹ ›
-                </span>
-              </div>
-
-              <div className="showcase-stage-bar">
-                <div className="showcase-stage-meta">
-                  <strong>{activeMood.name}</strong>
-                  <span>
-                    {activeMood.modeTag} · CELL {cellSize}
-                  </span>
-                </div>
-                <span className="showcase-live-tag">LIVE PREVIEW</span>
-              </div>
-            </div>
-
-            {/* Right: Mood Presets + Controls */}
-            <aside className="showcase-sidebar" aria-label="Showcase mood and controls">
-              <div className="showcase-mood-list" role="radiogroup" aria-label="Select mood treatment">
-                {MOOD_PRESETS.map((mood) => {
-                  const isActive = mood.id === activeMood.id;
-                  return (
-                    <button
-                      key={mood.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={isActive}
-                      className={isActive ? "showcase-mood-card active" : "showcase-mood-card"}
-                      onClick={() => selectMood(mood)}
-                    >
-                      <span className="showcase-mood-glyph" aria-hidden="true">
-                        {mood.glyph}
-                      </span>
-                      <span className="showcase-mood-copy">
-                        <strong>{mood.name}</strong>
-                        <small>{mood.treatment}</small>
-                      </span>
-                      {isActive && <span className="showcase-mood-active">ACTIVE</span>}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div className="showcase-controls">
-                <div className="showcase-controls-title">CONTROLS</div>
-
-                <label className="showcase-slider">
-                  <div className="showcase-slider-row">
-                    <span>Cell size</span>
-                    <output>{cellSize}</output>
-                  </div>
-                  <input
-                    type="range"
-                    min={4}
-                    max={22}
-                    step={1}
-                    value={cellSize}
-                    style={{
-                      background: `linear-gradient(90deg, #c9a45c ${cellPct}%, #2c2924 ${cellPct}%)`,
-                    }}
-                    onChange={(e) => setCellSize(Number(e.target.value))}
-                  />
-                </label>
-
-                <label className="showcase-slider">
-                  <div className="showcase-slider-row">
-                    <span>Contrast</span>
-                    <output>{contrast >= 0 ? `+${contrast}` : contrast}</output>
-                  </div>
-                  <input
-                    type="range"
-                    min={-40}
-                    max={80}
-                    step={1}
-                    value={contrast}
-                    style={{
-                      background: `linear-gradient(90deg, #c9a45c ${contrastPct}%, #2c2924 ${contrastPct}%)`,
-                    }}
-                    onChange={(e) => setContrast(Number(e.target.value))}
-                  />
-                </label>
-
-                <button type="button" className="showcase-cta" onClick={handleOpenInStudio}>
-                  Make it yours
-                </button>
-              </div>
-            </aside>
+          <div className="image-studies-intro-aside">
+            <span className="image-studies-kicker">FOUR STUDIES IN IMAGE MAKING</span>
+            <p>From character grids to motion tracking, explore four ways to change how an image reads.</p>
+            <a href="#study-01">SCROLL TO EXPLORE <span aria-hidden="true">↓</span></a>
           </div>
+        </header>
+
+        <nav className="image-studies-index" aria-label="Image studies">
+          {STUDIES.map((study) => (
+            <a key={study.id} href={`#${study.id}`}>
+              <span>{study.number}</span> {study.title}
+            </a>
+          ))}
+        </nav>
+
+        <div className="image-studies-list">
+          {STUDIES.map((study, index) => (
+            <StudyCard key={study.id} study={study} nextStudy={STUDIES[index + 1]} />
+          ))}
         </div>
-      </section>
-    </>
+      </div>
+    </section>
   );
 }

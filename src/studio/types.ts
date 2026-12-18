@@ -497,7 +497,7 @@ export interface RecipePreset {
 export interface LibraryItem {
   id: string;
   title: string;
-  kind: "photo";
+  kind: "photo" | "video";
   author: string;
   width: number;
   height: number;

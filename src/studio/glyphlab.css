@@ -1797,7 +1797,8 @@
   outline-color: var(--lib-accent);
 }
 
-.gl-lib-card img {
+.gl-lib-card img,
+.gl-lib-card video {
   display: block;
   width: 100%;
   height: 100%;
@@ -1806,8 +1807,25 @@
   transition: opacity 180ms ease;
 }
 
-.gl-lib-card img.is-loaded {
+.gl-lib-card img.is-loaded,
+.gl-lib-card video.is-loaded {
   opacity: 1;
+}
+
+.gl-lib-card-kind {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 1;
+  padding: 5px 7px;
+  border: 1px solid rgba(242, 180, 126, 0.35);
+  border-radius: 999px;
+  background: rgba(10, 13, 20, 0.82);
+  color: #f2b47e;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  pointer-events: none;
 }
 
 .gl-lib-card-overlay {
@@ -2914,6 +2932,65 @@
 
 }
 
+.fl-effects-rail.is-expanded {
+  width: min(560px, 42vw);
+}
+
+.fl-picker-search {
+  flex: 0 0 auto;
+  margin: 8px 12px 0;
+  min-width: 0;
+}
+
+.fl-picker-search input {
+  width: 100%;
+}
+
+.fl-picker-search .gl-clear-x {
+  padding: 2px;
+  display: grid;
+  place-items: center;
+}
+
+.fl-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 4px;
+}
+
+.fl-name-card {
+  position: relative;
+  min-height: 34px;
+  padding: 6px 8px;
+  align-items: flex-start;
+  justify-content: center;
+  border: 1px solid var(--gl-border);
+  background: #11100e;
+  gap: 0;
+}
+
+.fl-name-card:hover {
+  border-color: var(--gl-border-float);
+  background: var(--gl-bg-hover);
+}
+
+.fl-name-card .gl-style-name {
+  width: 100%;
+  padding-right: 34px;
+  color: var(--gl-text-secondary);
+  text-align: left;
+}
+
+.fl-name-card .fl-style-new-badge {
+  top: 50%;
+  right: 7px;
+  transform: translateY(-50%);
+}
+
+.fl-effects-rail .gl-rail-scroll {
+  min-height: 0;
+}
+
 /* ==========================================================================
    STUDIO WARM DARK + GOLD THEME (.gl-studio-shell)
    ========================================================================== */
@@ -3487,8 +3564,8 @@
 
 /* Right Properties Dock */
 .gl-studio-shell .gl-right-dock {
-  width: 304px;
-  flex: 0 0 304px;
+  width: clamp(248px, 24vw, 330px);
+  flex: 0 0 clamp(248px, 24vw, 330px);
   background: #0f0e0c;
   border-left: 1px solid #1f1c19;
 }
@@ -3653,6 +3730,31 @@
   border-radius: 8px;
 }
 
+.gl-app {
+  width: 100%;
+  min-width: 0;
+  height: calc(100vh / var(--display-scale, 1));
+  height: calc(100dvh / var(--display-scale, 1));
+}
+
+.gl-workspace,
+.gl-stage {
+  min-width: 0;
+}
+
+.gl-canvas-viewport {
+  padding: clamp(12px, 2vw, 24px) clamp(12px, 2vw, 24px) 76px;
+}
+
+.gl-main-canvas {
+  max-height: min(calc(100vh - 150px), 880px);
+  max-height: min(calc(100dvh - 150px), 880px);
+}
+
+.fl-stage {
+  touch-action: none;
+}
+
 @media (max-width: 1120px) {
   .gl-variants-col {
     width: 204px;
@@ -3687,6 +3789,38 @@
     top: auto;
     bottom: 58px;
     right: 12px;
+  }
+}
+
+@media (min-width: 769px) and (max-width: 1100px) {
+  .gl-studio-shell .gl-right-dock {
+    width: 248px;
+    flex-basis: 248px;
+  }
+}
+
+@media (max-width: 768px) {
+  .gl-app {
+    height: calc(100vh / var(--display-scale, 1));
+    height: calc(100dvh / var(--display-scale, 1));
+    width: 100%;
+  }
+
+  .gl-library-modal {
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+  }
+}
+
+@media (max-height: 620px) and (min-width: 769px) {
+  .gl-studio-shell .gl-canvas-viewport {
+    padding-top: 30px;
+    padding-bottom: 56px;
+  }
+
+  .gl-studio-shell .gl-dock-scroll {
+    max-height: calc(100dvh - 108px);
   }
 }
 

@@ -7,10 +7,12 @@ import { fileURLToPath } from "node:url";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 const aistudioDir = path.resolve(rootDir, "public/assets/aistudio");
+const videoDir = path.resolve(rootDir, "public/assets/video");
 const thumbnailDir = path.join(aistudioDir, "thumbnails");
 const VIRTUAL_ID = "virtual:aistudio-assets";
 const RESOLVED_ID = "\0" + VIRTUAL_ID;
 const IMAGE_EXTS = new Set([".jpg", ".jpeg", ".png", ".gif", ".webp"]);
+const VIDEO_EXTS = new Set([".mp4", ".m4v", ".mov", ".webm", ".ogv"]);
 
 /** Read intrinsic pixel size from PNG / JPEG / GIF / WebP headers. */
 function readImageSize(buf: Buffer): { width: number; height: number } {
@@ -64,18 +66,29 @@ function readImageSize(buf: Buffer): { width: number; height: number } {
 }
 
 /**
- * Scans public/assets/aistudio/thumbnails at build/dev start and exposes the
- * list through the `virtual:aistudio-assets` module. Every image in the
- * thumbnails folder becomes a library entry. If a full-resolution original with
- * the same file name (any extension) exists in public/assets/aistudio it is used
- * as the source image; otherwise the thumbnail itself is used.
- * In dev, folder changes invalidate the module and reload the page.
+ * Scans the AI Studio thumbnail folder and video asset folder into the virtual
+ * library module. In dev, additions and removals invalidate the module.
  */
 function aistudioAssetsPlugin(): Plugin {
-  let moduleCode = "export const aistudioAssets = [];\n";
+  let moduleCode = "export const aistudioAssets = [];\nexport const videoAssets = [];\n";
 
   const isImage = (f: string) => IMAGE_EXTS.has(path.extname(f).toLowerCase());
+  const isVideo = (f: string) => VIDEO_EXTS.has(path.extname(f).toLowerCase());
   const stemOf = (f: string) => path.parse(f).name.toLowerCase();
+  const listVideoFiles = (dir: string, prefix = ""): string[] => {
+    if (!fs.existsSync(dir)) return [];
+    return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) return listVideoFiles(path.join(dir, entry.name), relativePath);
+      return isVideo(entry.name) ? [relativePath] : [];
+    });
+  };
+  const readVideoSize = (file: string) => {
+    const match = path.basename(file).match(/(?:^|[_-])(\d{3,5})[_x](\d{3,5})(?:[_-]\d+fps)?(?=\.[^.]+$)/i);
+    return match
+      ? { width: Number(match[1]), height: Number(match[2]) }
+      : { width: 1920, height: 1080 };
+  };
   const sizeOf = (full: string) => {
     try {
       return readImageSize(fs.readFileSync(full));
@@ -109,7 +122,10 @@ function aistudioAssetsPlugin(): Plugin {
         height: size.height || thumbSize.height,
       };
     });
-    moduleCode = `export const aistudioAssets = ${JSON.stringify(entries)};\n`;
+    const videos = listVideoFiles(videoDir)
+      .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
+      .map((file) => ({ file, ...readVideoSize(file) }));
+    moduleCode = `export const aistudioAssets = ${JSON.stringify(entries)};\nexport const videoAssets = ${JSON.stringify(videos)};\n`;
   };
 
   scan();
@@ -123,10 +139,11 @@ function aistudioAssetsPlugin(): Plugin {
       return id === RESOLVED_ID ? moduleCode : null;
     },
     configureServer(server) {
-      const isInDir = (f: string) => {
-        const rel = path.relative(aistudioDir, f);
+      const isInDir = (dir: string, f: string) => {
+        const rel = path.relative(dir, f);
         return !!rel && !rel.startsWith("..") && !path.isAbsolute(rel);
       };
+      const isLibraryAsset = (f: string) => isInDir(aistudioDir, f) || isInDir(videoDir, f);
       const invalidate = () => {
         scan();
         const mod = server.moduleGraph.getModuleById(RESOLVED_ID);
@@ -134,10 +151,9 @@ function aistudioAssetsPlugin(): Plugin {
         server.ws.send({ type: "full-reload" });
       };
       server.watcher.add(aistudioDir);
+      server.watcher.add(videoDir);
       for (const event of ["add", "change", "unlink", "addDir", "unlinkDir"] as const) {
-        server.watcher.on(event, (f) => {
-          if (isInDir(f)) invalidate();
-        });
+        server.watcher.on(event, (f) => { if (isLibraryAsset(f)) invalidate(); });
       }
     },
   };

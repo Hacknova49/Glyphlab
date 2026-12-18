@@ -5,4 +5,9 @@ declare module "virtual:aistudio-assets" {
     width: number;
     height: number;
   }[];
+  export const videoAssets: {
+    file: string;
+    width: number;
+    height: number;
+  }[];
 }

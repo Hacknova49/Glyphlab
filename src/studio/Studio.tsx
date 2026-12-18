@@ -68,7 +68,7 @@ import {
   GENERATIVE_EFFECTS,
   getStyleById,
   GRADIENT_MAP_NAMES,
-  LIBRARY_ITEMS,
+  MEDIA_LIBRARY_ITEMS,
   PHOTO_FILTERS,
   POST_FX_LIST,
   STYLE_CATEGORIES,
@@ -101,6 +101,7 @@ import type {
   ExportDuration,
   ExportFormat,
   ExportScale,
+  FlowGraphState,
   LeftExploreTab,
   LeftRailMode,
   LibraryItem,
@@ -186,7 +187,7 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
 
   // Source image / video
   const [activeLibraryItem, setActiveLibraryItem] = useState<LibraryItem>(() => {
-    return LIBRARY_ITEMS.find((item) => item.id === "cesar-portrait") ?? LIBRARY_ITEMS[0];
+    return MEDIA_LIBRARY_ITEMS.find((item) => item.id === "cesar-portrait") ?? MEDIA_LIBRARY_ITEMS[0];
   });
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
   const uploadedUrlRef = useRef<string | null>(null);
@@ -197,6 +198,7 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
   const handleThumbLoaded = useCallback(() => setThumbVersion((v) => v + 1), []);
   const uploadedImgRef = useRef<HTMLImageElement>(null);
   const uploadedVideoRef = useRef<HTMLVideoElement>(null);
+  const libraryVideoRef = useRef<HTMLVideoElement>(null);
 
   // Canvases
   const mainCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -320,6 +322,9 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
         return uploadedImgRef.current;
       }
     }
+    if (activeLibraryItem.kind === "video" && libraryVideoRef.current) {
+      return libraryVideoRef.current;
+    }
     return loadLibrarySource(activeLibraryItem, handleSourceLoaded, handleSourceError);
   }, [uploadedUrl, uploadedIsVideo, activeLibraryItem, handleSourceLoaded, handleSourceError]);
 
@@ -327,6 +332,10 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
   const [sourcePreviewUrl, setSourcePreviewUrl] = useState<string>("");
   useEffect(() => {
     const src = getActiveSource();
+    if ("videoWidth" in src && src.readyState < 2) {
+      setSourcePreviewUrl("");
+      return;
+    }
     const c = document.createElement("canvas");
     c.width = 220;
     c.height = 160;
@@ -413,7 +422,10 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
     if (!canvas) return;
     let raf = 0;
     let last = 0;
-    const isAnimated = state.animationEnabled || state.depthEnabled || (uploadedUrl && uploadedIsVideo);
+    const isAnimated =
+      state.animationEnabled ||
+      state.depthEnabled ||
+      Boolean((uploadedUrl && uploadedIsVideo) || (!uploadedUrl && activeLibraryItem.kind === "video"));
 
     const tick = (now = performance.now()) => {
       if (isAnimated && now - last < 1000 / 30) {
@@ -422,6 +434,10 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
       }
       last = now;
       const src = getActiveSource();
+      if ("videoWidth" in src && src.readyState < 2) {
+        if (isAnimated) raf = requestAnimationFrame(tick);
+        return;
+      }
       const mask = maskCanvasRef.current;
       if (mask && (mask.width !== canvas.width || mask.height !== canvas.height)) {
         const copy = document.createElement("canvas");
@@ -544,8 +560,8 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
 
   const activeStyle = useMemo(() => getStyleById(state.styleId), [state.styleId]);
   const libraryCategoryCounts = useMemo(() => {
-    const counts = { All: LIBRARY_ITEMS.length, Landscape: 0, Portrait: 0, Square: 0 };
-    LIBRARY_ITEMS.forEach((item) => {
+    const counts = { All: MEDIA_LIBRARY_ITEMS.length, Landscape: 0, Portrait: 0, Square: 0 };
+    MEDIA_LIBRARY_ITEMS.forEach((item) => {
       const ratio = item.width / item.height;
       if (ratio >= 1.15) counts.Landscape += 1;
       else if (ratio <= 0.85) counts.Portrait += 1;
@@ -555,7 +571,7 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
   }, []);
   const filteredLibraryItems = useMemo(() => {
     const query = librarySearch.trim().toLowerCase();
-    return LIBRARY_ITEMS.filter((item) => {
+    return MEDIA_LIBRARY_ITEMS.filter((item) => {
       const ratio = item.width / item.height;
       const matchesCategory =
         libraryCategory === "All" ||
@@ -612,7 +628,9 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
       video.currentTime = time;
     });
 
-  const isVideoSource = Boolean(uploadedUrl && uploadedIsVideo);
+  const isVideoSource = Boolean(
+    (uploadedUrl && uploadedIsVideo) || (!uploadedUrl && activeLibraryItem.kind === "video")
+  );
   const hasAnimatedPostFX = Boolean(
     state.postFXEnabled.filmGrain || state.postFXEnabled.filmDust || state.postFXEnabled.glitch
   );
@@ -628,7 +646,9 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
     const durationMs = exportDuration * 1000;
     const baseName = `glyphlab-${state.styleId}`;
     const src = getActiveSource();
-    const videoEl = isVideoSource ? uploadedVideoRef.current : null;
+    const videoEl = isVideoSource
+      ? uploadedUrl ? uploadedVideoRef.current : libraryVideoRef.current
+      : null;
     const frameW = main.width;
     const frameH = main.height;
     const frameCanvas = document.createElement("canvas");
@@ -899,10 +919,16 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
   const suggestedStyles = useMemo(() => STYLES_CATALOG.filter((s) => s.suggested), []);
 
   // Switch between Studio and Flow
-  const switchWorkspace = (mode: WorkspaceMode) => {
+  const switchWorkspace = (mode: WorkspaceMode, flowGraph?: FlowGraphState) => {
     setWorkspaceMode(mode);
-    if (mode === "graph") navigate("/graph", { replace: true });
-    else navigate("/app", { replace: true });
+    const graphState =
+      mode === "graph"
+        ? (location.state as { flowGraph?: FlowGraphState } | null)?.flowGraph
+        : flowGraph;
+    navigate(mode === "graph" ? "/graph" : "/app", {
+      replace: true,
+      state: graphState ? { flowGraph: graphState } : null,
+    });
   };
 
   // Reactive tonal curve path points driven by brightness/contrast/coverage
@@ -984,7 +1010,7 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
         studioState={state}
         activeLibraryItem={activeLibraryItem}
         uploadedUrl={uploadedUrl}
-        onSwitchToStudio={() => switchWorkspace("stage")}
+        onSwitchToStudio={(flowGraph) => switchWorkspace("stage", flowGraph)}
         onApplyStyleToStudio={(styleId) => selectStyle(styleId)}
       />
     );
@@ -1040,6 +1066,20 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
             clearUploadedUrl();
             setToast("This video could not be loaded.");
           }}
+        />
+      )}
+      {!uploadedUrl && activeLibraryItem.kind === "video" && (
+        <video
+          ref={libraryVideoRef}
+          src={activeLibraryItem.url}
+          muted
+          loop
+          autoPlay
+          playsInline
+          preload="auto"
+          className="gl-sr-hidden"
+          onLoadedData={() => setSourceVersion((v) => v + 1)}
+          onError={() => setToast("This library video could not be loaded.")}
         />
       )}
 
@@ -2528,7 +2568,7 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
         <div className="gl-modal-backdrop" onClick={() => setLibraryOpen(false)}>
           <div className="gl-library-modal" role="dialog" aria-label="Library" onClick={(e) => e.stopPropagation()}>
             <div className="gl-library-head">
-              <h2 className="gl-library-title">My Image Library</h2>
+              <h2 className="gl-library-title">My Media Library</h2>
               <div className="gl-library-head-actions">
                 <input
                   type="text"
@@ -2599,20 +2639,35 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
                       setSourceVersion((v) => v + 1);
                     }}
                   >
-                    <img
-                      src={item.thumbnailUrl ?? item.url}
-                      alt={item.title}
-                      loading={idx < 8 ? "eager" : "lazy"}
-                      decoding="async"
-                      draggable={false}
-                      onLoad={(event) => event.currentTarget.classList.add("is-loaded")}
-                      onError={(event) => {
-                        const image = event.currentTarget;
-                        if (image.dataset.fallback === "true") return;
-                        image.dataset.fallback = "true";
-                        image.src = item.url;
-                      }}
-                    />
+                    {item.kind === "video" ? (
+                      <video
+                        src={item.url}
+                        muted
+                        loop
+                        playsInline
+                        preload="metadata"
+                        aria-hidden="true"
+                        onLoadedData={(event) => event.currentTarget.classList.add("is-loaded")}
+                      />
+                    ) : (
+                      <img
+                        src={item.thumbnailUrl ?? item.url}
+                        alt={item.title}
+                        loading={idx < 8 ? "eager" : "lazy"}
+                        decoding="async"
+                        draggable={false}
+                        onLoad={(event) => event.currentTarget.classList.add("is-loaded")}
+                        onError={(event) => {
+                          const image = event.currentTarget;
+                          if (image.dataset.fallback === "true") return;
+                          image.dataset.fallback = "true";
+                          image.src = item.url;
+                        }}
+                      />
+                    )}
+                    {item.kind === "video" && (
+                      <span className="gl-lib-card-kind" aria-hidden="true">VIDEO</span>
+                    )}
                     <div className="gl-lib-card-overlay">
                       <span className="gl-lib-card-title">{item.title}</span>
                       <span className="gl-lib-card-size">{item.width} × {item.height}</span>
@@ -2647,7 +2702,7 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
                       setToast(`Loaded ${activeLibraryItem.title}`);
                     }}
                   >
-                    Insert image
+                    {activeLibraryItem.kind === "video" ? "Load video" : "Insert image"}
                   </button>
                 </div>
               </div>

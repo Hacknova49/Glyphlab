@@ -8,7 +8,7 @@ import {
   type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   Check,
@@ -23,6 +23,7 @@ import {
   Minimize2,
   Plus,
   Redo2,
+  Search,
   Share2,
   SlidersHorizontal,
   Undo2,
@@ -53,7 +54,6 @@ import {
   GIF_EXPORT_FPS,
   loadLibrarySource,
   recordRenderedVideo,
-  renderEffectThumbnail,
   renderStudioCanvas,
 } from "../studio/renderer";
 import { ColorPickerField, SelectField, SliderField, ToggleField, XYPadField } from "../studio/StudioControls";
@@ -403,26 +403,44 @@ export function Flow({
   studioState: StudioState;
   activeLibraryItem: LibraryItem;
   uploadedUrl: string | null;
-  onSwitchToStudio: () => void;
+  onSwitchToStudio: (graph: FlowGraphState) => void;
   onApplyStyleToStudio: (styleId: string) => void;
 }) {
+  const location = useLocation();
   const navigate = useNavigate();
+  const carriedGraph = (location.state as { flowGraph?: unknown } | null)?.flowGraph;
 
-  const [graph, setGraph] = useState<FlowGraphState>(() => ({
-    nodes: DEFAULT_FLOW_GRAPH.nodes.map((n) =>
-      n.kind === "style"
-        ? { ...n, styleId: studioState.styleId, styleConfig: { ...studioState } }
-        : n.kind === "source"
+  const [graph, setGraph] = useState<FlowGraphState>(() => {
+    if (
+      typeof carriedGraph === "object" &&
+      carriedGraph !== null &&
+      "nodes" in carriedGraph &&
+      Array.isArray(carriedGraph.nodes) &&
+      "edges" in carriedGraph &&
+      Array.isArray(carriedGraph.edges)
+    ) {
+      return carriedGraph as FlowGraphState;
+    }
+    return {
+      nodes: DEFAULT_FLOW_GRAPH.nodes.map((n) =>
+        n.kind === "style"
           ? {
               ...n,
-              sourceName: activeLibraryItem.title,
-              sourceItemId: activeLibraryItem.id,
-              sourceUrl: uploadedUrl ?? undefined,
+              styleId: DEFAULT_STUDIO_STATE.styleId,
+              styleConfig: { ...DEFAULT_STUDIO_STATE },
             }
-          : { ...n }
-    ),
-    edges: [...DEFAULT_FLOW_GRAPH.edges],
-  }));
+          : n.kind === "source"
+            ? {
+                ...n,
+                sourceName: activeLibraryItem.title,
+                sourceItemId: activeLibraryItem.id,
+                sourceUrl: uploadedUrl ?? undefined,
+              }
+            : { ...n }
+      ),
+      edges: [...DEFAULT_FLOW_GRAPH.edges],
+    };
+  });
   const runtimeRef = useRef<FlowGraphRuntime | null>(null);
   if (!runtimeRef.current) runtimeRef.current = new FlowGraphRuntime(graph);
 
@@ -457,6 +475,8 @@ export function Flow({
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [leftPanel, setLeftPanel] = useState<"effects" | "styles">("effects");
+  const [effectSearch, setEffectSearch] = useState("");
+  const [styleSearch, setStyleSearch] = useState("");
   const [expandedPreviewNodeId, setExpandedPreviewNodeId] = useState<string | null>(null);
   const expandedPreviewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -492,9 +512,7 @@ export function Flow({
   const sourceImageCacheRef = useRef(new Map<string, HTMLImageElement>());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [sourceVersion, setSourceVersion] = useState(0);
-  const [thumbVersion, setThumbVersion] = useState(0);
   const handleSourceLoaded = useCallback(() => setSourceVersion((v) => v + 1), []);
-  const handleThumbLoaded = useCallback(() => setThumbVersion((v) => v + 1), []);
   const [leftWidth, setLeftWidth] = useState(304);
   const [leftExpanded, setLeftExpanded] = useState(false);
   const [leftCollapsed, setLeftCollapsed] = useState(false);
@@ -539,20 +557,26 @@ export function Flow({
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  // Live effect thumbnails rendered on real sample photos
-  const effectThumbs = useMemo(() => {
-    const map: Record<string, string> = {};
-    let idx = 0;
-    const photoOrder = [4, 2, 8, 7, 1, 5, 10, 6, 9, 11, 12, 0, 3];
-    FLOW_EFFECT_GROUPS.forEach((group) => {
-      group.items.forEach((item) => {
-        const sample = LIBRARY_ITEMS[photoOrder[idx % photoOrder.length]] ?? LIBRARY_ITEMS[0];
-        map[item.id] = renderEffectThumbnail(item, sample, studioState, handleThumbLoaded);
-        idx += 1;
-      });
-    });
-    return map;
-  }, [studioState, thumbVersion, handleThumbLoaded]);
+  const filteredEffectGroups = useMemo(() => {
+    const query = effectSearch.trim().toLowerCase();
+    return FLOW_EFFECT_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((effect) =>
+        !query || `${effect.label} ${effect.id} ${group.group}`.toLowerCase().includes(query)
+      ),
+    })).filter((group) => group.items.length > 0);
+  }, [effectSearch]);
+
+  const filteredStyleGroups = useMemo(() => {
+    const query = styleSearch.trim().toLowerCase();
+    return FLOW_STYLE_GROUPS.map((group) => ({
+      ...group,
+      items: group.items.filter((style) =>
+        !query ||
+        `${style.name} ${style.id} ${group.label} ${style.tags.join(" ")}`.toLowerCase().includes(query)
+      ),
+    })).filter((group) => group.items.length > 0);
+  }, [styleSearch]);
 
   const getSourceImage = useCallback(
     (node?: FlowNode): HTMLCanvasElement | HTMLImageElement => {
@@ -1383,7 +1407,7 @@ export function Flow({
             <span>GlyphLab</span>
           </button>
           <div className="gl-mode-tabs" role="tablist" aria-label="Workspace">
-            <button type="button" role="tab" aria-selected={false} className="gl-mode-tab" onClick={onSwitchToStudio}>
+            <button type="button" role="tab" aria-selected={false} className="gl-mode-tab" onClick={() => onSwitchToStudio(graph)}>
               Stage
             </button>
             <button type="button" role="tab" aria-selected className="gl-mode-tab active">
@@ -1430,7 +1454,7 @@ export function Flow({
             <Share2 size={13} />
             <span>Share</span>
           </button>
-          <button type="button" className="gl-nav-btn" aria-label="Menu" onClick={onSwitchToStudio}>
+          <button type="button" className="gl-nav-btn" aria-label="Menu" onClick={() => onSwitchToStudio(graph)}>
             <Menu size={15} />
           </button>
         </div>
@@ -1453,7 +1477,7 @@ export function Flow({
         ) : (
           <aside
             className={`gl-left-rail fl-effects-rail ${leftExpanded ? "is-expanded" : ""} ${mobileEffectsOpen ? "is-mobile-open" : ""}`}
-            style={leftExpanded ? undefined : { width: leftWidth }}
+            style={leftExpanded ? undefined : { width: `min(${leftWidth}px, max(240px, 30vw))` }}
             aria-label="Graph effects and styles"
           >
             <div
@@ -1520,17 +1544,43 @@ export function Flow({
               </div>
             </div>
 
+            <label className="gl-search-wrap fl-picker-search">
+              <Search size={14} aria-hidden="true" />
+              <input
+                type="search"
+                aria-label={`Search ${leftPanel}`}
+                placeholder={`Search ${leftPanel}…`}
+                value={leftPanel === "effects" ? effectSearch : styleSearch}
+                onChange={(event) =>
+                  leftPanel === "effects"
+                    ? setEffectSearch(event.target.value)
+                    : setStyleSearch(event.target.value)
+                }
+              />
+              {(leftPanel === "effects" ? effectSearch : styleSearch) && (
+                <button
+                  type="button"
+                  className="gl-clear-x"
+                  aria-label={`Clear ${leftPanel} search`}
+                  onClick={() => leftPanel === "effects" ? setEffectSearch("") : setStyleSearch("")}
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </label>
+
             <div className="gl-rail-scroll">
               {leftPanel === "effects"
-                ? FLOW_EFFECT_GROUPS.map((group) => (
+                ? filteredEffectGroups.length > 0
+                  ? filteredEffectGroups.map((group) => (
                     <section key={group.group} className="gl-cat-block">
                       <h3 className="gl-cat-heading">{group.group.toUpperCase()}</h3>
-                      <div className="gl-style-grid">
+                      <div className="fl-picker-grid">
                         {group.items.map((fx) => (
                           <div key={fx.id} className="gl-style-card">
                             <button
                               type="button"
-                              className="gl-style-card-btn fl-effect-card-btn"
+                              className="gl-style-card-btn fl-name-card"
                               draggable
                               onDragStart={(e) => {
                                 e.dataTransfer.setData("application/x-gl-effect", JSON.stringify(fx));
@@ -1538,14 +1588,6 @@ export function Flow({
                               }}
                               onClick={() => addEffectNode(fx)}
                             >
-                              <div className="gl-style-thumb-wrap">
-                                <img
-                                  src={effectThumbs[fx.id]}
-                                  alt={fx.label}
-                                  className="gl-style-thumb"
-                                  loading="lazy"
-                                />
-                              </div>
                               <span className="gl-style-name">{fx.label}</span>
                             </button>
                           </div>
@@ -1553,15 +1595,17 @@ export function Flow({
                       </div>
                     </section>
                   ))
-                : FLOW_STYLE_GROUPS.map((group) => (
+                  : <div className="gl-empty-state">No effects match “{effectSearch}”.</div>
+                : filteredStyleGroups.length > 0
+                  ? filteredStyleGroups.map((group) => (
                     <section key={group.id} className="gl-cat-block">
                       <h3 className="gl-cat-heading">{group.label}</h3>
-                      <div className="gl-style-grid">
+                      <div className="fl-picker-grid">
                         {group.items.map((style) => (
                           <div key={style.id} className="gl-style-card">
                             <button
                               type="button"
-                              className="gl-style-card-btn fl-style-card-btn"
+                              className="gl-style-card-btn fl-name-card"
                               draggable
                               title={`Add ${style.name} style node`}
                               onDragStart={(e) => {
@@ -1570,7 +1614,6 @@ export function Flow({
                               }}
                               onClick={() => handleAddNode(style.id)}
                             >
-                              <span className="fl-style-glyph">{style.glyph}</span>
                               <span className="gl-style-name">{style.name}</span>
                               {(style.isNew || style.isNewThisWeek) && (
                                 <span className="fl-style-new-badge">NEW</span>
@@ -1580,7 +1623,8 @@ export function Flow({
                         ))}
                       </div>
                     </section>
-                  ))}
+                  ))
+                  : <div className="gl-empty-state">No styles match “{styleSearch}”.</div>}
             </div>
 
             <div className="fl-rail-footer">

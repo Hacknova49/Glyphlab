@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { BrowserRouter, Link, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import Footer from "../components/Footer";
 import MoodShowcase from "../components/MoodShowcase";
+import { ParallaxShowcaseCard } from "../components/ParallaxShowcaseCard";
 import {
   ArrowDownToLine,
   ArrowLeft,
@@ -1164,23 +1165,7 @@ function HomePage() {
             <div className="hero-note"><span className="mini-lock">✳</span> Your media stays on your device <span className="dot-separator">·</span> No account needed</div>
           </div>
           <div className="hero-art-wrap">
-            <div className="art-frame">
-              <div className="art-topline"><span>LIVE PREVIEW / 01</span><span className="art-live"><i /> LOCAL RENDER</span></div>
-              <pre className="hero-ascii" aria-label="Colorful ASCII art preview">{`             .,,;:;;::.
-++=-  .:-=+*##@@@@@@@##*+=:.
-*#*+=*#@@@@@@@@@@@@@@@@@@@@#=
-##*#@@@@@@@@@@@@@@@@@@@@@@@#=.
-*@@@@@@@@@@@@@@@@@@@@@@@@@@*:.
-*@@@@@@@@@@@@@@@@@@@@@@@@@@%+=-
-+*####@@@@@@@@@@@@@@@@@@@@@@#*+=
-..-=*#@@@@@@@@@@@@@@@@@@@@@#*-:.
-    :=+*##@@@@@@@@@@@@@@##*+=:.
-       .::-=+**####**+=-::.
-              :==:.`}</pre>
-              <div className="art-caption"><span>AFTER HOURS</span><span>ASCII · PHOSPHOR GREEN</span></div>
-            </div>
-            <div className="floating-chip chip-one"><span className="chip-pip" /> MADE IN YOUR BROWSER</div>
-            <div className="floating-chip chip-two"><Sparkles size={14} /> your photo, reimagined</div>
+            <ParallaxShowcaseCard onExplore={() => navigate("/app")} />
           </div>
         </section>
 
@@ -1985,5 +1970,34 @@ function AppRoutes() {
 }
 
 export default function App() {
+  useLayoutEffect(() => {
+    const root = document.getElementById("root");
+    let resizeTimer = 0;
+    const updateDisplayScale = () => {
+      const { width, height } = window.screen;
+      const scale = Math.min(
+        1.6,
+        Math.max(0.85, Math.sqrt((width / 1440) * (height / 900)))
+      );
+      root?.style.setProperty("--display-scale", scale.toFixed(3));
+    };
+    const scheduleDisplayScaleUpdate = () => {
+      window.clearTimeout(resizeTimer);
+      resizeTimer = window.setTimeout(updateDisplayScale, 100);
+    };
+
+    updateDisplayScale();
+    window.addEventListener("resize", scheduleDisplayScaleUpdate);
+    window.addEventListener("orientationchange", scheduleDisplayScaleUpdate);
+    window.screen.orientation?.addEventListener("change", scheduleDisplayScaleUpdate);
+    return () => {
+      window.clearTimeout(resizeTimer);
+      window.removeEventListener("resize", scheduleDisplayScaleUpdate);
+      window.removeEventListener("orientationchange", scheduleDisplayScaleUpdate);
+      window.screen.orientation?.removeEventListener("change", scheduleDisplayScaleUpdate);
+      root?.style.removeProperty("--display-scale");
+    };
+  }, []);
+
   return <BrowserRouter><AppRoutes /></BrowserRouter>;
 }

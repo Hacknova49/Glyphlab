@@ -13,7 +13,7 @@ import type {
   StyleDefinition,
   TextOverlayLayer,
 } from "./types";
-import { aistudioAssets } from "virtual:aistudio-assets";
+import { aistudioAssets, videoAssets } from "virtual:aistudio-assets";
 
 
 export const STYLE_CATEGORIES: { id: StyleCategoryId; label: string }[] = [
@@ -716,6 +716,32 @@ const autoItems: LibraryItem[] = aistudioAssets
   .map((asset, idx) => toItem(asset, {}, idx));
 
 export const LIBRARY_ITEMS: LibraryItem[] = [...CURATED_LIBRARY_ITEMS, ...autoItems];
+
+const videoLibraryItems: LibraryItem[] = videoAssets.map((asset) => {
+  const fileName = asset.file.split("/").pop() ?? asset.file;
+  const baseName = fileName
+    .replace(/\.[^.]+$/, "")
+    .replace(/[_-](?:hd|uhd)_\d{3,5}[_x]\d{3,5}(?:[_-]\d+fps)?$/i, "")
+    .replace(/[_-]+/g, " ")
+    .trim();
+  const title = /^\d+$/.test(baseName)
+    ? `Video ${baseName}`
+    : baseName.replace(/\b\w/g, (letter) => letter.toUpperCase()) || "Video";
+  const encodedPath = asset.file.split("/").map(encodeURIComponent).join("/");
+  return {
+    id: `video-${asset.file.replace(/\.[^.]+$/, "").toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+    title,
+    kind: "video",
+    author: "Local Video",
+    width: asset.width,
+    height: asset.height,
+    palette: ["#18181b", "#71717a", "#e4e4e7"],
+    recommendedStyleId: "characters",
+    url: `${import.meta.env.BASE_URL}assets/video/${encodedPath}`,
+  };
+});
+
+export const MEDIA_LIBRARY_ITEMS: LibraryItem[] = [...LIBRARY_ITEMS, ...videoLibraryItems];
 
 export const GENERATIVE_CATEGORIES = [
   "All",
