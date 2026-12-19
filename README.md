@@ -13,6 +13,21 @@ npm run dev
 
 Open the Vite URL shown in the terminal. `npm run build` creates the production site in `dist/`; `npm run preview` serves that build locally.
 
+## Deploy to Cloudflare Pages
+
+This project is configured for Cloudflare Pages. Connect the GitHub repository to Pages and set:
+
+- **Build command:** `npm run build`
+- **Build output directory:** `dist`
+- **Node.js version:** `22`
+- **Environment variable:** `GLYPHLAB_CLOUDFLARE_PAGES=1`
+
+Pages automatically serves the SPA entry point for client-side routes when there is no top-level `404.html`; do not add one.
+
+The oversized videos have been removed from the project, and the Cloudflare Pages build now verifies that every deployed file is below the 25 MiB per-file limit. **An R2 bucket is not required** unless you later want to host larger videos without compressing them.
+
+For deployment under a project subpath, set `GLYPHLAB_BASE_PATH` to the path segment (for example, `Glyphlab`) before building.
+
 Run `npm run typecheck` to validate the TypeScript application graph.
 
 ## Project structure

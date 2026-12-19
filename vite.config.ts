@@ -6,6 +6,12 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
+const configuredBase = process.env.GLYPHLAB_BASE_PATH?.trim();
+const base = configuredBase
+  ? `/${configuredBase.replace(/^\/+|\/+$/g, "")}/`
+  : "/";
+const isCloudflarePagesBuild = process.env.GLYPHLAB_CLOUDFLARE_PAGES === "1";
+const MAX_PAGES_ASSET_BYTES = 25 * 1024 * 1024;
 const aistudioDir = path.resolve(rootDir, "public/assets/aistudio");
 const videoDir = path.resolve(rootDir, "public/assets/video");
 const thumbnailDir = path.join(aistudioDir, "thumbnails");
@@ -122,13 +128,29 @@ function aistudioAssetsPlugin(): Plugin {
         height: size.height || thumbSize.height,
       };
     });
-    const videos = listVideoFiles(videoDir)
+    const videoFiles = listVideoFiles(videoDir)
       .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }))
-      .map((file) => ({ file, ...readVideoSize(file) }));
+      .map((file) => ({
+        file,
+        ...readVideoSize(file),
+        bytes: fs.statSync(path.join(videoDir, file)).size,
+      }));
+    const oversizedVideos = videoFiles.filter(({ bytes }) => bytes > MAX_PAGES_ASSET_BYTES);
+    if (isCloudflarePagesBuild && oversizedVideos.length) {
+      throw new Error(
+        `Cloudflare Pages limits each file to 25 MiB. Remove or reduce these videos before deploying: ${oversizedVideos.map(({ file }) => file).join(", ")}`
+      );
+    }
+    const videos = videoFiles.map(({ bytes: _bytes, ...asset }) => asset);
     moduleCode = `export const aistudioAssets = ${JSON.stringify(entries)};\nexport const videoAssets = ${JSON.stringify(videos)};\n`;
   };
 
-  scan();
+  try {
+    scan();
+  } catch (error) {
+    if (isCloudflarePagesBuild) throw error;
+    console.error("Could not scan local library assets:", error);
+  }
 
   return {
     name: "aistudio-assets",
@@ -156,16 +178,41 @@ function aistudioAssetsPlugin(): Plugin {
         server.watcher.on(event, (f) => { if (isLibraryAsset(f)) invalidate(); });
       }
     },
+    writeBundle(options) {
+      if (!isCloudflarePagesBuild) return;
+      const outputDir = path.resolve(rootDir, options.dir ?? "dist");
+      const remainingOversizedFiles: string[] = [];
+      const inspectOutput = (directory: string) => {
+        for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+          const entryPath = path.join(directory, entry.name);
+          if (entry.isDirectory()) inspectOutput(entryPath);
+          else if (fs.statSync(entryPath).size > MAX_PAGES_ASSET_BYTES) {
+            remainingOversizedFiles.push(path.relative(outputDir, entryPath));
+          }
+        }
+      };
+      inspectOutput(outputDir);
+      if (remainingOversizedFiles.length) {
+        throw new Error(
+          `Cloudflare Pages assets must be 25 MiB or smaller. Remove or reduce these files: ${remainingOversizedFiles.join(", ")}`
+        );
+      }
+    },
   };
 }
 
 export default defineConfig(() => ({
+  base,
   server: {
     host: process.env.GLYPHLAB_NETWORK === "1" ? "0.0.0.0" : "127.0.0.1",
     port: 3000,
     allowedHosts: process.env.GLYPHLAB_NETWORK === "1" ? (true as const) : undefined,
   },
-  plugins: [react(), aistudioAssetsPlugin(), tailwindcss()],
+  plugins: [
+    react(),
+    aistudioAssetsPlugin(),
+    tailwindcss(),
+  ],
   resolve: {
     alias: {
       "@": path.resolve(rootDir, "./src"),

@@ -16,8 +16,8 @@
     "predev": "npm run generate:library-thumbnails",
     "prebuild": "npm run generate:library-thumbnails",
     "generate:library-thumbnails": "node scripts/generate-library-thumbnails.mjs",
-    "start": "vite --host 0.0.0.0 --port 3000",
-    "dev": "vite --host 0.0.0.0 --port 3000",
+    "start": "vite",
+    "dev": "vite",
     "build": "vite build",
     "typecheck": "tsc --project tsconfig.app.json --noEmit && tsc --project tsconfig.node.json --noEmit",
     "preview": "vite preview"

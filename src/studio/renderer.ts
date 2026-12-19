@@ -2604,18 +2604,29 @@ export function renderEffectThumbnail(
   return c.toDataURL("image/jpeg", 0.78);
 }
 
-export function exportStudioOutput(
+export async function exportStudioOutput(
   canvas: HTMLCanvasElement,
   format: ExportFormat,
   scale: 1 | 2 | 3 | 4,
   state: StudioState,
   filenameBase = "glyphlab"
-) {
+): Promise<number | null> {
   if (format === "PNG" || format === "JPG") {
+    const sourceWidth = canvas.width;
+    const sourceHeight = canvas.height;
+    if (sourceWidth < 1 || sourceHeight < 1) throw new Error("The canvas has no image to export.");
+    const maxDimension = 8192;
+    const maxPixels = 40_000_000;
+    const safeScale = Math.min(
+      scale,
+      maxDimension / Math.max(sourceWidth, sourceHeight),
+      Math.sqrt(maxPixels / (sourceWidth * sourceHeight))
+    );
     const out = document.createElement("canvas");
-    out.width = canvas.width * scale;
-    out.height = canvas.height * scale;
-    const ctx = out.getContext("2d")!;
+    out.width = Math.max(1, Math.floor(sourceWidth * safeScale));
+    out.height = Math.max(1, Math.floor(sourceHeight * safeScale));
+    const ctx = out.getContext("2d");
+    if (!ctx) throw new Error("Could not create an image export canvas.");
     if (format === "JPG") {
       ctx.fillStyle = "#0b0a09";
       ctx.fillRect(0, 0, out.width, out.height);
@@ -2623,18 +2634,18 @@ export function exportStudioOutput(
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(canvas, 0, 0, out.width, out.height);
     const mime = format === "JPG" ? "image/jpeg" : "image/png";
-    out.toBlob(
-      (blob) => {
-        if (!blob) return;
-        downloadFile(blob, `${filenameBase}-${state.styleId}-${scale}x.${format.toLowerCase()}`);
-      },
-      mime,
-      0.94
-    );
-    return;
+    const blob = await new Promise<Blob>((resolve, reject) => {
+      out.toBlob((result) => {
+        if (result) resolve(result);
+        else reject(new Error("The browser could not encode this image. Try a smaller export size."));
+      }, mime, 0.94);
+    });
+    const actualScale = Math.min(out.width / sourceWidth, out.height / sourceHeight);
+    downloadFile(blob, `${filenameBase}-${state.styleId}-${actualScale.toFixed(2)}x.${format.toLowerCase()}`);
+    return actualScale;
   }
 
-  // Text / HTML / SVG / JSON / Markdown
+  // Text-like formats sample the rendered canvas and are an approximation of the selected renderer.
   const cols = Math.max(48, Math.round(canvas.width / Math.max(4, state.fontSize * 0.72)));
   const rows = Math.max(24, Math.round(cols * (canvas.height / canvas.width) * 0.55));
   const tmp = document.createElement("canvas");
@@ -2667,12 +2678,23 @@ export function exportStudioOutput(
   }
 
   if (format === "Text") {
-    downloadFile(new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" }), `${filenameBase}.txt`);
+    const text = `# Approximation — sampled from the rendered canvas; style-specific layout may differ.\n${lines.join("\n")}`;
+    downloadFile(new Blob([text], { type: "text/plain;charset=utf-8" }), `${filenameBase}.txt`);
   } else if (format === "Markdown") {
-    const md = `# GlyphLab — ${getStyleById(state.styleId).name}\n\n\`\`\`text\n${lines.join("\n")}\n\`\`\`\n`;
+    const content = lines.join("\n");
+    const longestFence = Math.max(0, ...Array.from(content.matchAll(/`+/g), (match) => match[0].length));
+    const fence = "`".repeat(Math.max(3, longestFence + 1));
+    const md = `# GlyphLab — ${getStyleById(state.styleId).name}\n\n> Approximation sampled from the rendered canvas; style-specific layout may differ.\n\n${fence}text\n${content}\n${fence}\n`;
     downloadFile(new Blob([md], { type: "text/markdown;charset=utf-8" }), `${filenameBase}.md`);
   } else if (format === "JSON") {
-    const json = JSON.stringify({ style: state.styleId, cols, rows, grid: matrix }, null, 2);
+    const json = JSON.stringify({
+      style: state.styleId,
+      approximate: true,
+      note: "Sampled from the rendered canvas; style-specific layout may differ.",
+      cols,
+      rows,
+      grid: matrix,
+    }, null, 2);
     downloadFile(new Blob([json], { type: "application/json;charset=utf-8" }), `${filenameBase}.json`);
   } else if (format === "HTML") {
     const htmlRows = matrix
@@ -2681,7 +2703,7 @@ export function exportStudioOutput(
           row.map((cell) => `<span style="color:${cell.color}">${escapeHtml(cell.ch)}</span>`).join("")
       )
       .join("\n");
-    const html = `<!doctype html><html><body style="margin:0;background:#0a0a0a;display:grid;place-items:center;min-height:100vh"><pre style="font:11px/1.05 monospace;margin:24px">${htmlRows}</pre></body></html>`;
+    const html = `<!doctype html><html><body style="margin:0;background:#0a0a0a;color:#aaa;display:grid;place-items:center;min-height:100vh"><main><p>Approximation sampled from the rendered canvas; style-specific layout may differ.</p><pre style="font:11px/1.05 monospace;margin:24px">${htmlRows}</pre></main></body></html>`;
     downloadFile(new Blob([html], { type: "text/html;charset=utf-8" }), `${filenameBase}.html`);
   } else if (format === "SVG") {
     const cw = 8;
@@ -2695,9 +2717,10 @@ export function exportStudioOutput(
         )
       )
       .join("");
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cols * cw}" height="${rows * ch}" viewBox="0 0 ${cols * cw} ${rows * ch}" style="background:#0a0a0a;font:11px monospace">${svgCells}</svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${cols * cw}" height="${rows * ch}" viewBox="0 0 ${cols * cw} ${rows * ch}" style="background:#0a0a0a;font:11px monospace"><!-- Approximation sampled from the rendered canvas; style-specific layout may differ. -->${svgCells}</svg>`;
     downloadFile(new Blob([svg], { type: "image/svg+xml;charset=utf-8" }), `${filenameBase}.svg`);
   }
+  return null;
 }
 
 function escapeHtml(str: string): string {
@@ -2735,11 +2758,12 @@ export async function encodeGif(
   onProgress?: (p: number) => void
 ): Promise<void> {
   const gif = GIFEncoder();
+  let palette: number[][] | null = null;
   for (let i = 0; i < frameCount; i++) {
     const data = await captureFrame(i);
-    const palette = quantize(data, 256);
+    if (!palette) palette = quantize(data, 256);
     const index = applyPalette(data, palette);
-    gif.writeFrame(index, width, height, { palette, delay: delayMs, repeat: 0 });
+    gif.writeFrame(index, width, height, { palette, delay: delayMs, repeat: 0, first: i === 0 });
     onProgress?.((i + 1) / frameCount);
     // Yield to the event loop so the UI stays responsive
     await new Promise((r) => setTimeout(r, 0));

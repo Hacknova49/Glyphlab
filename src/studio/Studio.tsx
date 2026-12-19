@@ -114,12 +114,11 @@ import type {
   WorkspaceMode,
 } from "./types";
 import { Flow } from "../flow/Flow";
+import { MAX_IMAGE_PIXELS, validateImageUpload } from "./validateImageUpload";
 
 const SUBJECT_NAMES = ["Jules", "Marcus", "Noah", "Yuki"] as const;
 const BW_MIX_LABELS = ["Red", "Orange", "Yellow", "Green", "Aqua", "Blue", "Purple", "Magenta"] as const;
-const MAX_IMAGE_UPLOAD_BYTES = 50 * 1024 * 1024;
 const MAX_VIDEO_UPLOAD_BYTES = 250 * 1024 * 1024;
-const MAX_IMAGE_PIXELS = 40_000_000;
 
 interface StudioVariant {
   id: string;
@@ -267,7 +266,10 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
   // Favorites
   const [favorites, setFavorites] = useState<string[]>(() => {
     try {
-      return JSON.parse(localStorage.getItem("gl_favorites") || "[]");
+      const stored: unknown = JSON.parse(localStorage.getItem("gl_favorites") || "[]");
+      return Array.isArray(stored) && stored.every((item): item is string => typeof item === "string")
+        ? stored
+        : [];
     } catch {
       return [];
     }
@@ -497,20 +499,23 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
   }, [handleUndo, handleRedo]);
 
   // File upload handler
-  const loadUploadedFile = useCallback((file: File) => {
+  const loadUploadedFile = useCallback(async (file: File) => {
     if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
       setToast("Please drop an image or video file.");
       return;
     }
     const isVideo = file.type.startsWith("video/");
-    const sizeLimit = isVideo ? MAX_VIDEO_UPLOAD_BYTES : MAX_IMAGE_UPLOAD_BYTES;
-    if (file.size > sizeLimit) {
-      setToast(`File is too large. ${isVideo ? "Videos" : "Images"} must be under ${Math.round(sizeLimit / 1024 / 1024)} MB.`);
-      return;
-    }
-    if (file.type === "image/svg+xml") {
-      setToast("SVG uploads are not supported.");
-      return;
+    if (isVideo) {
+      if (file.size > MAX_VIDEO_UPLOAD_BYTES) {
+        setToast(`File is too large. Videos must be under ${Math.round(MAX_VIDEO_UPLOAD_BYTES / 1024 / 1024)} MB.`);
+        return;
+      }
+    } else {
+      const validationError = await validateImageUpload(file);
+      if (validationError) {
+        setToast(validationError);
+        return;
+      }
     }
     if (uploadedUrlRef.current) URL.revokeObjectURL(uploadedUrlRef.current);
     const nextUrl = URL.createObjectURL(file);
@@ -607,8 +612,9 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
 
   const handleShareUrl = async () => {
     const r = encodeShareState(state);
-    const url = `${window.location.origin}/app?r=${encodeURIComponent(r)}&demo=1`;
-    window.history.replaceState(null, "", `/app?r=${encodeURIComponent(r)}&demo=1`);
+    const query = `?r=${encodeURIComponent(r)}&demo=1`;
+    const url = new URL(`${import.meta.env.BASE_URL}app${query}`, window.location.origin).toString();
+    navigate(`/app${query}`, { replace: true });
     try {
       await navigator.clipboard.writeText(url);
       setToast("Share URL copied to clipboard.");
@@ -741,7 +747,9 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
       setToast(
         err instanceof DOMException && err.name === "AbortError"
           ? "Video export canceled."
-          : "Animated export failed."
+          : err instanceof Error
+            ? err.message
+            : "Animated export failed."
       );
     } finally {
       exportAbortRef.current = null;
@@ -1274,8 +1282,16 @@ export function Studio({ initialMode = "stage" }: { initialMode?: WorkspaceMode 
                     if (exportFormat === "GIF" || exportFormat === "MP4") {
                       void handleAnimatedExport();
                     } else {
-                      exportStudioOutput(mainCanvasRef.current, exportFormat, exportScale, state);
-                      setToast(`Exported ${exportFormat} (${exportScale}×)`);
+                      void exportStudioOutput(mainCanvasRef.current, exportFormat, exportScale, state)
+                        .then((actualScale) => setToast(
+                          actualScale !== null && actualScale < exportScale
+                            ? `Exported ${exportFormat} (size capped to ${actualScale.toFixed(2)}×)`
+                            : `Exported ${exportFormat} (${exportScale}×)`
+                        ))
+                        .catch((error: unknown) => {
+                          console.error("Export failed:", error);
+                          setToast(error instanceof Error ? error.message : "Export failed.");
+                        });
                       setExportOpen(false);
                     }
                   }}

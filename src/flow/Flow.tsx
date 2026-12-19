@@ -58,6 +58,7 @@ import {
 } from "../studio/renderer";
 import { ColorPickerField, SelectField, SliderField, ToggleField, XYPadField } from "../studio/StudioControls";
 import { ImageTrackControls, RetromanControls } from "../studio/RetroTrackControls";
+import { validateImageUpload } from "../studio/validateImageUpload";
 import {
   FLOW_NODE_DEFINITIONS,
   FlowGraphRuntime,
@@ -1354,17 +1355,14 @@ export function Flow({
         type="file"
         accept="image/*"
         className="gl-sr-hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
+        onChange={async (e) => {
+          const input = e.currentTarget;
+          const f = input.files?.[0];
           if (f) {
-            if (!f.type.startsWith("image/")) {
-              setToast("Choose a supported image file.");
-              e.target.value = "";
-              return;
-            }
-            if (f.size > 50 * 1024 * 1024) {
-              setToast("Images must be 50 MB or smaller.");
-              e.target.value = "";
+            const validationError = await validateImageUpload(f);
+            if (validationError) {
+              setToast(validationError);
+              input.value = "";
               return;
             }
             const url = URL.createObjectURL(f);
@@ -1396,7 +1394,7 @@ export function Flow({
               ),
             }));
           }
-          e.target.value = "";
+          input.value = "";
         }}
       />
 
@@ -3075,7 +3073,9 @@ export function Flow({
                           setToast(
                             err instanceof DOMException && err.name === "AbortError"
                               ? "Graph video export canceled."
-                              : "Graph animated export failed"
+                              : err instanceof Error
+                                ? err.message
+                                : "Graph animated export failed"
                           );
                         } finally {
                           exportAbortRef.current = null;
@@ -3083,9 +3083,17 @@ export function Flow({
                         }
                       } else {
                         const fullCanvas = evaluateNodeChain(outNode.id, outW, outH, 0);
-                        exportStudioOutput(fullCanvas, exportFormat, exportScale, studioState, "glyphlab-flow");
                         setExportOpen(false);
-                        setToast(`Exported Graph ${exportFormat} (${exportScale}×)`);
+                        void exportStudioOutput(fullCanvas, exportFormat, exportScale, studioState, "glyphlab-flow")
+                          .then((actualScale) => setToast(
+                            actualScale !== null && actualScale < exportScale
+                              ? `Exported Graph ${exportFormat} (size capped to ${actualScale.toFixed(2)}×)`
+                              : `Exported Graph ${exportFormat} (${exportScale}×)`
+                          ))
+                          .catch((error: unknown) => {
+                            console.error("Export failed:", error);
+                            setToast(error instanceof Error ? error.message : "Export failed.");
+                          });
                       }
                     }}
                   >
@@ -3117,8 +3125,16 @@ export function Flow({
                   const outNode = primaryOutputNode;
                   if (!outNode) return;
                   const fullCanvas = evaluateNodeChain(outNode.id, outNode.outputWidth ?? 1000, outNode.outputHeight ?? 1000);
-                  exportStudioOutput(fullCanvas, "PNG", 2, studioState, "glyphlab-flow");
-                  setToast("Exported Graph PNG (2×)");
+                  void exportStudioOutput(fullCanvas, "PNG", 2, studioState, "glyphlab-flow")
+                    .then((actualScale) => setToast(
+                      actualScale !== null && actualScale < 2
+                        ? `Exported Graph PNG (size capped to ${actualScale.toFixed(2)}×)`
+                        : "Exported Graph PNG (2×)"
+                    ))
+                    .catch((error: unknown) => {
+                      console.error("Export failed:", error);
+                      setToast(error instanceof Error ? error.message : "Export failed.");
+                    });
                 }}
               >
                 <Download size={13} />

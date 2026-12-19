@@ -39,6 +39,7 @@ import "./App.css";
 import "../studio/glyphlab.css";
 import TechText from "../components/TechText.jsx";
 import { Studio } from "../studio/Studio";
+import { validateImageUpload } from "../studio/validateImageUpload";
 
 const DEFAULT_IMAGE_URL = `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/cesar-rincon-XHVpWcr5grQ-unsplash_0d59cc39.webp`;
 const DEFAULT_IMAGE_NAME = "Monochrome Profile";
@@ -1403,10 +1404,17 @@ function StudioPage() {
     setTab("Realtime");
   };
 
-  const loadFile = useCallback((file: File) => {
+  const loadFile = useCallback(async (file: File) => {
     if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
       setNotice("Choose an image or video file.");
       return;
+    }
+    if (file.type.startsWith("image/")) {
+      const validationError = await validateImageUpload(file);
+      if (validationError) {
+        setNotice(validationError);
+        return;
+      }
     }
     if (sourceUrl.startsWith("blob:")) URL.revokeObjectURL(sourceUrl);
     setSourceUrl(URL.createObjectURL(file));
@@ -1816,10 +1824,11 @@ function FlowPage_Legacy() {
     return () => window.clearTimeout(timeout);
   }, [notice]);
 
-  const loadImage = (file?: File) => {
+  const loadImage = async (file?: File) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
-      setNotice("Choose an image file for the Flow source.");
+    const validationError = await validateImageUpload(file);
+    if (validationError) {
+      setNotice(validationError);
       return;
     }
     setSourceUrl(URL.createObjectURL(file));
@@ -1999,5 +2008,5 @@ export default function App() {
     };
   }, []);
 
-  return <BrowserRouter><AppRoutes /></BrowserRouter>;
+  return <BrowserRouter basename={import.meta.env.BASE_URL}><AppRoutes /></BrowserRouter>;
 }

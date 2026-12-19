@@ -978,7 +978,7 @@ export function encodeShareState(state: StudioState): string {
 }
 
 export function decodeShareState(encoded: string | null): Partial<StudioState> | null {
-  if (!encoded) return null;
+  if (!encoded || encoded.length > 16_384) return null;
   try {
     const bin = atob(encoded);
     const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
@@ -991,33 +991,57 @@ export function decodeShareState(encoded: string | null): Partial<StudioState> |
       );
       if (matched) patch.styleId = matched.id;
     }
-    if (typeof parsed.fontSize === "number") patch.fontSize = parsed.fontSize;
-    if (typeof parsed.cellSize === "number") patch.cellSize = parsed.cellSize;
+    const clampFinite = (value: unknown, min: number, max: number): number | undefined =>
+      typeof value === "number" && Number.isFinite(value)
+        ? Math.max(min, Math.min(max, value))
+        : undefined;
+    const numberRanges = {
+      fontSize: [3, 80],
+      cellSize: [3, 48],
+      brightness: [-100, 100],
+      contrast: [-100, 100],
+      exposure: [-5, 5],
+      highlights: [-100, 100],
+      shadows: [-100, 100],
+      whites: [-100, 100],
+      blacks: [-100, 100],
+      texture: [-100, 100],
+      clarity: [-100, 100],
+      dehaze: [-100, 100],
+      saturation: [0, 200],
+      vibrance: [-100, 100],
+    } as const;
+    for (const [key, [min, max]] of Object.entries(numberRanges)) {
+      const value = clampFinite(parsed[key], min, max);
+      if (value !== undefined) {
+        Object.assign(patch, { [key]: value });
+      }
+    }
     if (typeof parsed.characterSetName === "string" && ALL_CHARACTER_SETS[parsed.characterSetName]) {
       patch.characterSetName = parsed.characterSetName;
     }
-    if (typeof parsed.customChars === "string") patch.customChars = parsed.customChars;
-    if (typeof parsed.brightness === "number") patch.brightness = parsed.brightness;
-    if (typeof parsed.contrast === "number") patch.contrast = parsed.contrast;
-    if (typeof parsed.exposure === "number") patch.exposure = parsed.exposure;
-    if (typeof parsed.highlights === "number") patch.highlights = parsed.highlights;
-    if (typeof parsed.shadows === "number") patch.shadows = parsed.shadows;
-    if (typeof parsed.whites === "number") patch.whites = parsed.whites;
-    if (typeof parsed.blacks === "number") patch.blacks = parsed.blacks;
-    if (typeof parsed.texture === "number") patch.texture = parsed.texture;
-    if (typeof parsed.clarity === "number") patch.clarity = parsed.clarity;
-    if (typeof parsed.dehaze === "number") patch.dehaze = parsed.dehaze;
-    if (typeof parsed.saturation === "number") patch.saturation = parsed.saturation;
-    if (typeof parsed.photoFilter === "string") patch.photoFilter = parsed.photoFilter;
-    if (typeof parsed.gradientMap === "string") patch.gradientMap = parsed.gradientMap;
-    if (typeof parsed.ditherPalette === "string") patch.ditherPalette = parsed.ditherPalette as StudioState["ditherPalette"];
-    if (typeof parsed.vibrance === "number") patch.vibrance = parsed.vibrance;
+    if (typeof parsed.customChars === "string" && Array.from(parsed.customChars).length <= 256) {
+      patch.customChars = parsed.customChars;
+    }
+    if (typeof parsed.photoFilter === "string" && PHOTO_FILTERS.some((filter) => filter.name === parsed.photoFilter)) {
+      patch.photoFilter = parsed.photoFilter;
+    }
+    if (typeof parsed.gradientMap === "string" && GRADIENT_MAP_NAMES.includes(parsed.gradientMap as (typeof GRADIENT_MAP_NAMES)[number])) {
+      patch.gradientMap = parsed.gradientMap;
+    }
+    if (typeof parsed.ditherPalette === "string" && DITHER_PALETTES.includes(parsed.ditherPalette as DitherPalette)) {
+      patch.ditherPalette = parsed.ditherPalette as DitherPalette;
+    }
     if (typeof parsed.blackAndWhite === "boolean") patch.blackAndWhite = parsed.blackAndWhite;
     if (Array.isArray(parsed.bwMix) && parsed.bwMix.length === 8 && parsed.bwMix.every((n) => typeof n === "number")) {
-      patch.bwMix = parsed.bwMix as [number, number, number, number, number, number, number, number];
+      patch.bwMix = parsed.bwMix.map((value) =>
+        Number.isFinite(value) ? Math.max(-100, Math.min(100, value)) : 0
+      ) as [number, number, number, number, number, number, number, number];
     }
     if (typeof parsed.invertMapping === "boolean") patch.invertMapping = parsed.invertMapping;
-    if (typeof parsed.colorPreset === "string") patch.colorPreset = parsed.colorPreset;
+    if (typeof parsed.colorPreset === "string" && COLOR_PRESET_PILLS.includes(parsed.colorPreset as (typeof COLOR_PRESET_PILLS)[number])) {
+      patch.colorPreset = parsed.colorPreset;
+    }
     return patch;
   } catch {
     return null;

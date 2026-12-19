@@ -28,6 +28,10 @@ export interface RenderedVideoExportOptions {
 
 const EXPORT_FPS = 30;
 const EXPORT_BITRATE_720P = 12_000_000;
+const MAX_VIDEO_DIMENSION = 1920;
+const MAX_VIDEO_PIXELS = 1920 * 1080;
+const MAX_VIDEO_DURATION_MS = 10_000;
+const MAX_PIXEL_FRAMES = 300_000_000;
 
 const FORMAT_CANDIDATES: Array<{
   format: "mp4" | "webm";
@@ -59,10 +63,11 @@ function downloadBlob(blob: Blob, filename: string) {
 async function exportCandidate(
   canvas: HTMLCanvasElement,
   candidate: (typeof FORMAT_CANDIDATES)[number],
+  codec: VideoCodec,
   options: RenderedVideoExportOptions,
   frameCount: number,
   frameDurationSeconds: number
-): Promise<VideoExportFormat | null> {
+): Promise<VideoExportFormat> {
   const { width, height, signal } = options;
   const pixelScale = (width * height) / (1280 * 720);
   const bitrate = Math.max(2_000_000, Math.round(EXPORT_BITRATE_720P * pixelScale));
@@ -70,15 +75,6 @@ async function exportCandidate(
     bitrate,
     bitrateMode: "variable",
   });
-  const codec = await getFirstEncodableVideoCodec(candidate.codecs, {
-    width,
-    height,
-    frameRate: EXPORT_FPS,
-    quality,
-  });
-  throwIfAborted(signal);
-  if (!codec) return null;
-
   const target = new BufferTarget();
   const format =
     candidate.format === "mp4"
@@ -133,10 +129,28 @@ async function exportCandidate(
 export async function renderAndExportVideo(
   options: RenderedVideoExportOptions
 ): Promise<VideoExportFormat> {
-  const width = Math.max(2, options.width & ~1);
-  const height = Math.max(2, options.height & ~1);
-  const durationSeconds = Math.max(0.001, options.durationMs / 1000);
+  if (
+    !Number.isFinite(options.width) ||
+    !Number.isFinite(options.height) ||
+    !Number.isFinite(options.durationMs) ||
+    options.width < 2 ||
+    options.height < 2 ||
+    options.width > MAX_VIDEO_DIMENSION ||
+    options.height > MAX_VIDEO_DIMENSION ||
+    options.width * options.height > MAX_VIDEO_PIXELS
+  ) {
+    throw new Error("Video dimensions are limited to 1920 pixels per side and 2.07 megapixels.");
+  }
+  if (options.durationMs <= 0 || options.durationMs > MAX_VIDEO_DURATION_MS) {
+    throw new Error("Video duration must be greater than 0 and no more than 10 seconds.");
+  }
+  const width = Math.max(2, Math.floor(options.width) & ~1);
+  const height = Math.max(2, Math.floor(options.height) & ~1);
+  const durationSeconds = options.durationMs / 1000;
   const frameCount = Math.max(2, Math.round(durationSeconds * EXPORT_FPS));
+  if (frameCount * width * height > MAX_PIXEL_FRAMES) {
+    throw new Error("This video is too large to export safely. Reduce its dimensions or duration.");
+  }
   const frameDurationSeconds = durationSeconds / frameCount;
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -149,19 +163,36 @@ export async function renderAndExportVideo(
   try {
     for (const candidate of FORMAT_CANDIDATES) {
       throwIfAborted(options.signal);
+      const quality = new Quality({
+        bitrate: Math.max(
+          2_000_000,
+          Math.round(EXPORT_BITRATE_720P * ((width * height) / (1280 * 720)))
+        ),
+        bitrateMode: "variable",
+      });
+      let codec: VideoCodec | null;
       try {
-        const result = await exportCandidate(
-          canvas,
-          candidate,
-          { ...options, width, height },
-          frameCount,
-          frameDurationSeconds
-        );
-        if (result) return result;
+        codec = await getFirstEncodableVideoCodec(candidate.codecs, {
+          width,
+          height,
+          frameRate: EXPORT_FPS,
+          quality,
+        });
       } catch (error) {
         throwIfAborted(options.signal);
         lastError = error;
+        continue;
       }
+      if (!codec) continue;
+
+      return exportCandidate(
+        canvas,
+        candidate,
+        codec,
+        { ...options, width, height },
+        frameCount,
+        frameDurationSeconds
+      );
     }
   } finally {
     canvas.remove();
