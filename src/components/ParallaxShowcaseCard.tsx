@@ -2,7 +2,6 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { ArrowRight } from "lucide-react";
 
 const PREVIEW_VIDEO = `${import.meta.env.BASE_URL}assets/video/12aefd93b0b9caac6bfc29d43b29680c_720w.mp4`;
-const PREVIEW_POSTER = `${import.meta.env.BASE_URL}assets/aistudio/thumbnails/cesar-rincon-XHVpWcr5grQ-unsplash_0d59cc39.webp`;
 
 type PointerMotion = {
   rx: number;
@@ -173,12 +172,11 @@ export function ParallaxShowcaseCard({ onExplore }: { onExplore: () => void }) {
             <video
               ref={videoRef}
               src={PREVIEW_VIDEO}
-              poster={PREVIEW_POSTER}
               autoPlay={!reducedMotion}
               muted
               loop
               playsInline
-              preload="metadata"
+              preload="auto"
               aria-hidden="true"
               onPlaying={() => setPreviewError(null)}
               onError={() => setPreviewError("Video preview is unavailable.")}

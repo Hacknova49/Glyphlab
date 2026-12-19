@@ -1121,8 +1121,7 @@ function HomePage() {
                   dashGap={3}
                   strokeWidth={1.5}
                   specks={12}
-                  intro="assemble"
-                  introDuration={1.6}
+                  intro="none"
                   sweep
                   clickKick
                   draggable
@@ -1146,8 +1145,7 @@ function HomePage() {
                   dashGap={3}
                   strokeWidth={1.5}
                   specks={12}
-                  intro="assemble"
-                  introDuration={2.1}
+                  intro="none"
                   sweep
                   clickKick
                   draggable
