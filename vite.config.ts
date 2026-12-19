@@ -10,8 +10,8 @@ const configuredBase = process.env.GLYPHLAB_BASE_PATH?.trim();
 const base = configuredBase
   ? `/${configuredBase.replace(/^\/+|\/+$/g, "")}/`
   : "/";
-const isCloudflarePagesBuild = process.env.GLYPHLAB_CLOUDFLARE_PAGES === "1";
-const MAX_PAGES_ASSET_BYTES = 25 * 1024 * 1024;
+const isCloudflareStaticAssetsBuild = process.env.GLYPHLAB_CLOUDFLARE_STATIC_ASSETS === "1";
+const MAX_CLOUDFLARE_ASSET_BYTES = 25 * 1024 * 1024;
 const aistudioDir = path.resolve(rootDir, "public/assets/aistudio");
 const videoDir = path.resolve(rootDir, "public/assets/video");
 const thumbnailDir = path.join(aistudioDir, "thumbnails");
@@ -135,10 +135,10 @@ function aistudioAssetsPlugin(): Plugin {
         ...readVideoSize(file),
         bytes: fs.statSync(path.join(videoDir, file)).size,
       }));
-    const oversizedVideos = videoFiles.filter(({ bytes }) => bytes > MAX_PAGES_ASSET_BYTES);
-    if (isCloudflarePagesBuild && oversizedVideos.length) {
+    const oversizedVideos = videoFiles.filter(({ bytes }) => bytes > MAX_CLOUDFLARE_ASSET_BYTES);
+    if (isCloudflareStaticAssetsBuild && oversizedVideos.length) {
       throw new Error(
-        `Cloudflare Pages limits each file to 25 MiB. Remove or reduce these videos before deploying: ${oversizedVideos.map(({ file }) => file).join(", ")}`
+        `Cloudflare Workers limits each static asset to 25 MiB. Remove or reduce these videos before deploying: ${oversizedVideos.map(({ file }) => file).join(", ")}`
       );
     }
     const videos = videoFiles.map(({ bytes: _bytes, ...asset }) => asset);
@@ -148,7 +148,7 @@ function aistudioAssetsPlugin(): Plugin {
   try {
     scan();
   } catch (error) {
-    if (isCloudflarePagesBuild) throw error;
+    if (isCloudflareStaticAssetsBuild) throw error;
     console.error("Could not scan local library assets:", error);
   }
 
@@ -179,14 +179,14 @@ function aistudioAssetsPlugin(): Plugin {
       }
     },
     writeBundle(options) {
-      if (!isCloudflarePagesBuild) return;
+      if (!isCloudflareStaticAssetsBuild) return;
       const outputDir = path.resolve(rootDir, options.dir ?? "dist");
       const remainingOversizedFiles: string[] = [];
       const inspectOutput = (directory: string) => {
         for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
           const entryPath = path.join(directory, entry.name);
           if (entry.isDirectory()) inspectOutput(entryPath);
-          else if (fs.statSync(entryPath).size > MAX_PAGES_ASSET_BYTES) {
+          else if (fs.statSync(entryPath).size > MAX_CLOUDFLARE_ASSET_BYTES) {
             remainingOversizedFiles.push(path.relative(outputDir, entryPath));
           }
         }
@@ -194,7 +194,7 @@ function aistudioAssetsPlugin(): Plugin {
       inspectOutput(outputDir);
       if (remainingOversizedFiles.length) {
         throw new Error(
-          `Cloudflare Pages assets must be 25 MiB or smaller. Remove or reduce these files: ${remainingOversizedFiles.join(", ")}`
+          `Cloudflare Workers static assets must be 25 MiB or smaller. Remove or reduce these files: ${remainingOversizedFiles.join(", ")}`
         );
       }
     },
